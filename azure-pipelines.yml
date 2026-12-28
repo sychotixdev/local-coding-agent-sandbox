@@ -1,0 +1,8 @@
+# Checks every change to the kit. It does not install or change anything.
+trigger:
+  - '*'
+pool:
+  vmImage: windows-latest
+steps:
+  - powershell: ./tests/test.ps1
+    displayName: Test the setup script

@@ -1,0 +1,24 @@
+# What the sandbox may reach. Everything not listed is blocked; deny wins over allow.
+# allow <address> <methods> <path>   or   deny <address>
+
+# The model server on this laptop: list the models and chat, nothing else
+allow localhost:8080 GET /v1/models
+allow localhost:8080 POST /v1/chat/completions
+
+# Read any HTTPS website, but not send to one
+allow **:443 GET,HEAD /**
+
+# The rule above would also open HTTPS pages on private networks, so those are blocked here.
+# Private networks (10.x, 172.16-31.x, 192.168.x): company servers, home routers, printers, WSL and Docker
+deny 10.0.0.0/8
+deny 172.16.0.0/12
+deny 192.168.0.0/16
+# Link-local: devices on the same network, and the address where cloud machines hand out credentials
+deny 169.254.0.0/16
+# Shared provider range: also used by VPN tools such as Zscaler Private Access for internal company apps
+deny 100.64.0.0/10
+# The same for IPv6: private networks, then link-local
+deny fc00::/7
+deny fe80::/10
+# Other programs on this laptop that listen on the HTTPS port
+deny localhost:443

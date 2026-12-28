@@ -1,0 +1,40 @@
+{
+  "model": "local/qwen4",
+  "update": "disable",
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "allow" },
+    { "action": "edit", "resource": ".git/*", "effect": "deny" },
+    { "action": "edit", "resource": ".vscode/*", "effect": "deny" },
+    { "action": "edit", "resource": ".idea/*", "effect": "deny" },
+    { "action": "execute", "resource": "*", "effect": "deny" },
+    { "action": "websearch", "resource": "*", "effect": "deny" },
+    { "action": "automation_*", "resource": "*", "effect": "deny" },
+    { "action": "opencode_*", "resource": "*", "effect": "deny" },
+    { "action": "skill", "resource": "opencode", "effect": "deny" },
+    { "action": "skill", "resource": "pr", "effect": "deny" },
+    { "action": "skill", "resource": "report", "effect": "deny" },
+    { "action": "skill", "resource": "wizard", "effect": "deny" },
+    { "action": "skill", "resource": "writing-for-agents", "effect": "deny" }
+  ],
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "local", "effect": "allow" }
+  ],
+  "codemode": false,
+  "instructions": ["/in/setup/AGENTS.md", "/in/files/team/*.md", "/in/files/tabular-editor/*.md", "/in/files/agent/*.md"],
+  "skills": [
+    "/in/files/team/skills",
+    "/in/files/agent/skills",
+    "/in/files/mattpocock-skills/skills/engineering",
+    "/in/files/mattpocock-skills/skills/productivity"
+  ],
+  "providers": {
+    "local": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://host.docker.internal:8080/v1", "apiKey": "none" },
+      "models": {
+        "qwen4": { "limit": { "context": {{CONTEXT}}, "output": {{OUTPUT}} } }
+      }
+    }
+  }
+}

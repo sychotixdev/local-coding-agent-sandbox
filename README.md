@@ -1,0 +1,205 @@
+# Local coding agent for work with customer data
+
+A setup script for Windows that installs a coding agent whose language model runs on your own laptop. The agent works in a sandbox: a small virtual machine that sees only the folders you choose, with strict network rules. It is made for data analysts who use Snowflake, Power BI, Python and Excel, and who may not send customer data to a cloud AI.
+
+- **No cloud AI.** Your prompts, code and data go to a model on your laptop.
+- **Data and internet are kept apart.** The agent can read websites, until it opens your data folder. From then on that session has no internet. There are two exceptions: short questions that you approve one by one, and Python packages.
+- **You keep control of Git.** The agent edits files in the project you opened. It cannot commit, push, or change the settings of Git and your editor.
+
+> **This is a starting point, not a maintained product.** Clone it once, then [make your own internal version](#make-your-own-internal-version). There are no updates or support here, and no guarantee that it is safe enough for your data. Read [Security](#security) and its known limits, and ask your IT department before you use it at work.
+
+## What it installs
+
+| Part | What it does | Comes from |
+| --- | --- | --- |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | Runs the model on Windows, on your graphics card and processor | GitHub |
+| [Qwen4-35B-A3B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), with a [small add-on for other languages](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA) | The language model | Hugging Face |
+| [Docker Sandboxes](https://docs.docker.com/sandboxes/) | The virtual machine and its network rules. It works without a Docker account | winget |
+| [OpenCode](https://github.com/anomalyco/opencode) | The agent, in the sandbox, and its extension for VS Code | npm and the VS Code Marketplace |
+| [Matt Pocock's skills](https://github.com/mattpocock/skills) | Instructions for the agent, for example for finding bugs and reviewing code | GitHub |
+| Python tools, such as pandas and DuckDB | Work with data, in the sandbox | PyPI |
+
+Setup downloads these from their makers. None of them is in this repository, and each has its own license and terms. "The kit" in this text means the files in this repository.
+
+## What you need
+
+- Windows 11, with rights to turn on a Windows feature and to install Docker Sandboxes, or someone in IT who can.
+- An NVIDIA graphics card. The settings use about 5.4 GB of its memory and are meant for a card with 8 GB, but **they were tested only on a desktop with an RTX 4090 and 64 GB of memory**. Most of the model stays in normal memory, so a laptop with less memory may be slow, or too small.
+- About 45 GB of free disk space. The first run downloads about 37 GB.
+- Git (with your name and email set), VS Code, OpenSSH Client and an NVIDIA driver.
+- winget. Without it, first install the MSI of the version in `team.env` from https://github.com/docker/sbx-releases/releases.
+
+**If you already use Docker Sandboxes:** its settings and network rules count for all your sandboxes. Setup turns off its telemetry, model server and SSH agent forwarding, and offers to remove general `allow` rules that are not in the kit. It shows every change first.
+
+## Use it
+
+If your company has internal websites, list their domains in `DENY_DOMAINS` in `.env`, which stays out of Git. You can do this later.
+
+1. Clone this repository, outside the folder with your projects, so that the agent cannot read or change its own setup. If you download it as a ZIP instead, open the ZIP's Properties and select **Unblock** before you extract it. Windows blocks the script otherwise.
+2. Double-click `setup.cmd`. It opens `.env` in Notepad. Fill it in, save it, and press Enter in the setup window.
+3. Setup lists what it would change and waits for your `y`.
+4. If it had to turn on the Windows feature HypervisorPlatform, it asks you to restart Windows. Then double-click `setup.cmd` again. It continues where it stopped.
+5. In NVIDIA Control Panel, set **CUDA - Sysmem Fallback Policy** to **Prefer No Sysmem Fallback**. The script cannot do this.
+6. In VS Code, open the user settings (JSON) and add `"git.autoRepositoryDetection": false`. VS Code then no longer opens Git repositories in subfolders by itself. The repository of the folder you open still works. The script reminds you while this is missing.
+7. Close VS Code completely and open it again, so that it finds the new command `opencode`.
+
+To update from your internal version: close OpenCode, `git pull`, then `setup.cmd`.
+
+## Make your own internal version
+
+Do this before you add anything about your company, and before others use it.
+
+1. In the clone, run `git remote remove origin`. Nothing can then be pushed to the public repository by accident, and later changes there cannot reach your laptop.
+2. Create an empty private repository in your company's Git, and push the clone to it:
+   ```
+   git remote add origin ADDRESS
+   git push -u origin main
+   ```
+3. Put your internal domains in `DENY_DOMAINS` in `team.env`, so that they count for everyone.
+4. Protect the main branch and let someone review changes: whoever can change this repository can run programs on every laptop that updates from it.
+5. Decide who looks after it. That person watches for new versions and security fixes of Docker Sandboxes, OpenCode and llama.cpp. See [Change something for the team](#change-something-for-the-team).
+
+## Work on a project
+
+1. Clone it into your `PROJECTS` folder, any way you like, and open it in VS Code.
+2. Click the OpenCode button at the top right of the editor, or type `opencode` in the terminal. This starts the model if needed.
+3. Say what you want. The agent edits your files directly, and you see the changes in Source Control as it works.
+4. Review, commit and push as usual.
+
+Notifications are off. To let VS Code show one when the agent is done or has a question and you are not in its terminal, set `NOTIFICATIONS=true` in `.env` and run `setup.cmd`. The window that asks you to approve a web question always opens.
+
+To point the agent at some lines, select them and press `Ctrl+Alt+K`. It does not see your selection otherwise. Type `/exit` when you are done. If you close the window instead, the agent stops within a minute.
+
+- Commit or stash your own work before a large task. Then the agent's changes are easy to tell apart and to discard.
+- When you close the agent, it lists new and changed files that can start programs on Windows by themselves, such as `package.json` and `conftest.py`. Read those before you commit.
+- The agent cannot commit, push, switch branches, or change `.git`, `.vscode` and `.idea`. It tells you when a task needs that.
+- It can change only the project you opened. It can read everything else in `PROJECTS`, including uncommitted files.
+- It has its own Python environment, outside your project. Your `.venv` is not used.
+- If a clone has a password or token in its address, `opencode` and setup stop.
+- It does not work in Git worktrees and submodules. Open the main clone.
+- It can search the documentation of Snowflake, DuckDB, pandas, Python, DAX, Power BI and Power Query, and Stack Overflow and Wikipedia. It can also open other websites, but it has no general search engine.
+- Your own rules (`.md` files) and skills go in `in\files\agent` and `in\files\agent\skills` in your `AGENT_DIR`. They count only on your laptop, and setup leaves them alone.
+
+## Work with data
+
+The agent has no connection to Snowflake. You run the queries, and it works with what you export.
+
+- **Table structure:** run `snowflake/export-schema.sql` in Snowflake, and keep the CSV files in a Git repository `snowflake-schema` in your `PROJECTS` folder. Copy `snowflake/relationships.md` there too, remove its example lines, and let the agent draft the rest. This way it does not guess names and joins.
+- **Query results:** let the agent write the query. Type `data` in a terminal to open your data folder (`in\files\data` in your `AGENT_DIR`), save the result there, and tell the agent it is there. The agent opens the folder with `open-data`. From then on that session, including its subagents, has no internet. Delete the files when you are done.
+- **Check of the files:** the agent first runs `data-check` on them. It finds double rows, days without rows, dates and names written in different ways, and joins that repeat rows. It cannot tell whether a number is right.
+- **Vague questions:** the agent asks you first when a question about data can mean different things, such as "our best customers". So look at its terminal now and then, or turn on notifications.
+- **Web questions once the data is open:** the agent can send a short question to a helper that has internet but sees no data, projects or conversation. A window on Windows shows you the exact question first. **Do not send it if it says anything about a customer.** Questions with values from the data, long numbers, email addresses, codes or unusual characters are refused before you see them.
+- **Python packages once the data is open:** the agent can still install them. They come through a program that the agent cannot change. It only passes on names of packages that exist on PyPI, and no other text.
+- **SQL check:** when the agent changes a `.sql` file, it checks the syntax, and whether the tables and columns exist in your export of the table structure. So export that again when tables change. It does not check files with templates, such as dbt models, or whether the result is right.
+- **Earlier sessions:** a conversation that saw data is kept for 30 days, apart from the others and per project. It is not in the session list of OpenCode. Say "continue what we did yesterday with the data", and the agent opens the data folder and reads it, which closes the internet again. Other conversations work as usual. To delete them all: `ssh work.sbx rm -r gate/sessions` (`work` is your `SANDBOX`). Rebuilding the sandbox deletes them too.
+- **After the session:** temporary files are removed. Every project file that changed while the data was open is listed, first those in which values from the data were found, with line numbers. Check them, and remove customer data before you commit. Until then, new sessions in every project start without internet. When they are fine, type `ok` when `opencode` asks. This also counts for your own changes in that time, and for files that you committed.
+- **Files that cannot be searched,** such as ZIP files, pictures, and Excel files with a password, are left out, and the agent tells you. So are files that take longer than 3 minutes or half the sandbox's memory to read: export fewer rows then. CSV, Excel, Word, PowerPoint, PDF and text files work. A scanned PDF opens, but its text is not recognised in questions.
+- Ask for totals before rows, and mask names and other personal data where you can. Close other agent sessions first: the data does not open while one is running.
+- **Tools:** pandas, numpy, matplotlib, jupyter, pandera, duckdb, sqlglot, datacompy, openpyxl, formualizer and markitdown, as the command `data-python` in the sandbox. It tests SQL in DuckDB and Excel formulas in Formualizer. Neither is the real program, so check the final result in Snowflake or Excel.
+
+## Give it your KPI definitions
+
+With one file that says how each KPI is calculated, the agent does not have to guess what "net sales" means. It makes that file from what you already have. These files have names and formulas, not customer data, but read them before you share them.
+
+1. Open your report in Power BI Desktop, go to **DAX query view**, and run `EVALUATE INFO.VIEW.MEASURES()`. Copy the result to Excel and save it as `measures.csv` in `snowflake-schema`.
+2. Do the same with `EVALUATE INFO.VIEW.RELATIONSHIPS()`, and save it as `model-relationships.csv`.
+3. Put your KPI dictionary and KPI template (Excel, Word or CSV) in the same folder. Do not put the report itself there: a `.pbix` file holds data.
+4. Open `snowflake-schema` in VS Code, start `opencode`, and type `/kpi`. It matches the dictionary with the measures and writes `kpis.md`. It asks you about every KPI where they say something different.
+5. For each KPI, run the query that it gives you for one closed month, and compare the result with the report. Tell the agent which are the same. Only those get the status "checked".
+6. Test it: write down 10 real questions of which you know the answer, ask them in a new session, and compare. Where it is wrong, correct `kpis.md` or `relationships.md`, not the question.
+
+Start with the 5 to 10 KPIs that you use most. Run `/kpi` again when measures change: checked KPIs stay as they are.
+
+## Check Power BI models (optional)
+
+With Tabular Editor CLI, the agent can check its own DAX: errors, missing columns and measures, and best practices. It cannot tell whether a number is right.
+
+1. Sign in at https://tabulareditor.com/download-tabular-editor-cli and download `te-linux-x64.tar.gz`. Read the license terms before you share the file with the team.
+2. Put it in `tabular-editor\` and run `setup.cmd`. To share it with the team, add it with `git add -f` and push it to your internal version, never to a public repository. Do the same for a new version.
+3. Save reports as a Power BI project (`.pbip`) with the model in TMDL format. A `.pbix` file cannot be checked.
+4. **Data in the report:** `cache.abf` in the project's `.pbi` folder, and every `.pbix` file, hold the data of the report. While one of these is in `PROJECTS` or `in\files`, the agent works without internet, as after `open-data`, and `opencode` tells you why. This also happens within seconds when you save or refresh a report during a session. To get internet back, close the agent and Power BI Desktop, delete `cache.abf` (the project then opens without data until you refresh it), and start again.
+
+In December 2026, its current version was a preview that **stops working after 28 February 2027**. After that date the agent says that the model it changed was not checked, and everything else keeps working. Delete the file and run setup to remove it.
+
+## Share files
+
+Files you put in `in\files` in your `AGENT_DIR` appear in the sandbox as `/in/files`, read-only. The agent can read them while it has internet, so files with customer data go only in `in\files\data`.
+
+## Change something for the team
+
+This is for your internal version.
+
+| To change | Edit |
+| --- | --- |
+| Context size, versions, sandbox size | `team.env` |
+| Faster answers, for about 1.4 GB more GPU memory | `SPEC_TYPE` in `team.env`, or in `.env` to try it |
+| Other model settings | `llm/presets.ini` |
+| Which files are downloaded | `downloads.csv` |
+| What the sandbox may reach | `rules.txt`, and `DENY_DOMAINS` in `team.env` |
+| Rules and skills for the agent | `agent/` (skills in `agent/skills/<name>/SKILL.md`) |
+| When people are reminded of old exports | `DATA_DAYS` in `team.env` |
+| How the agent works with data | `agent/data-work.md`, and the tools in `sandbox/build.sh` |
+| How the agent checks Power BI models | `tabular-editor/rules.md` |
+| OpenCode settings | `sandbox/opencode.json` |
+
+Run `tests/test.ps1`, test the change on your own laptop, then push it. The tests use temporary files and remove them again. For Azure DevOps, `azure-pipelines.yml` runs them for every push once you create a pipeline for it.
+
+- **New llama.cpp build:** change `LLAMA_BUILD` and the four `cuda` lines in `downloads.csv`. GitHub shows the size and SHA-256 of each file on the release page.
+- **New model:** change `MODEL` and the `model` lines in `downloads.csv`. Hugging Face shows the size and SHA-256 on each file's page.
+- **New OpenCode:** change `OPENCODE_VERSION` and `OPENCODE_SHA256`.
+- **New skills version:** change `SKILLS_VERSION` and `SKILLS_COMMIT`.
+- **New Python tools:** change `TOOLS_DATE`.
+- **New sandbox image:** `sbx create` with `shell` as the image shows the checksum of the current one. Put it in `SBX_IMAGE`. Setup then offers to rebuild each sandbox.
+
+## What it leaves alone
+
+- In `presets.ini` it replaces only the sections in `llm/presets.ini` (`[*]` and `[qwen4]`). Your other sections stay. List a section in `REMOVE_PRESETS` to remove it for everyone.
+- It makes a backup before it changes `presets.ini` or `start-llm.cmd`.
+- It keeps the previous llama.cpp in `llama.cpp.old`, and never deletes old model files.
+- It removes sandbox `allow` rules that are not in the kit, after asking. To keep one, put it in `rules.local.txt` next to `rules.txt`. Extra `deny` rules stay.
+- It asks again before it rebuilds a sandbox. That deletes the chats with the agent, not your projects.
+
+## Remove it
+
+1. Copy what you want to keep from your `AGENT_DIR`, and close the agent and the model server.
+2. Run `sbx rm work` (`work` is your `SANDBOX`). This deletes the sandbox and all chats with the agent. Your projects stay.
+3. Uninstall the OpenCode extension in VS Code. If you use Docker Sandboxes for nothing else, uninstall that in Windows too.
+4. Remove `AGENT_DIR\bin` from your user PATH (search Windows for "environment variables").
+5. Delete the folders `AGENT_DIR` and `LLM_DIR`. Look first whether they hold anything of your own.
+
+If you keep Docker Sandboxes, its settings and rules stay as setup left them. See `sbx settings ls` and `sbx policy ls`.
+
+## Security
+
+- **Default:** the sandbox blocks all network traffic. `rules.txt` opens two paths of the model server on the laptop, and reading (GET, HEAD) over HTTPS. Private address ranges and `DENY_DOMAINS` are blocked.
+- **Files:** the sandbox sees `in` (read-only) and `PROJECTS`. It gets your Git name and email, but no passwords, tokens or SSH keys, unless they are in those projects or files.
+- **Edits:** inside the sandbox, OpenCode runs in a second lock (`sandbox/open.sh`, using bubblewrap) that lets it change only the project you opened. Other projects, `.git`, `.vscode`, `.idea` and the folder with Git hooks are read-only, and so are `.husky`, `.githooks`, `.devcontainer`, `.vs`, `.venv` and `venv` if they exist, and it has no administrator rights and no Docker in the sandbox. Git and editor settings are locked because they can start programs on Windows, outside the sandbox.
+- **Network:** that lock has no network of its own. Everything goes through `sandbox/gate.py`, which runs outside the lock, so the agent cannot change it. It closes the web when the data is opened. DNS, UDP and IPv6 do not work in the lock, and a filter in the kernel also closes VM sockets, a direct line to the Docker Sandboxes program on Windows.
+- **Terminal:** `sandbox/terminal.py` passes on only the terminal commands that OpenCode needs. You can copy from OpenCode as usual. Text from the agent cannot read your clipboard, or show a link that hides its address: with one click, such a link could send customer data out.
+- **Downloads:** the model, llama.cpp and OpenCode are checked against a SHA-256 in this repository, the skills against a commit, and the image against its digest. Python tools are limited by date, not by checksum. Docker Sandboxes comes from winget.
+- **On Windows:** setup puts `AGENT_DIR\bin` first in your PATH. The command `opencode` there starts the agent in the sandbox. If you had installed OpenCode on Windows yourself, that command no longer starts it.
+- **Admin rights:** needed only to turn on HypervisorPlatform, and by the Docker Sandboxes installer if Windows asks.
+- **Model server:** `gate.py` passes on only text, and only to the models in `sandbox/opencode.json`. Other fields are left out, because the model server can also open web addresses, from Windows. A setting that OpenCode must send needs to be in `MODEL_FIELDS` there. Once the data is open, every prompt starts with a secret code, so that a later session cannot find it in the memory for saved prompts. The first answer after that takes longer.
+- **Checks:** every time you run setup, it tests these limits from inside the sandbox and says FAIL if one does not hold.
+
+### Zscaler and other company proxies
+
+This was not tested behind a company proxy.
+
+- The sandbox has no network of its own. Its web traffic leaves through the Docker Sandboxes program on Windows, which uses the Windows proxy settings. Docker calls its proxy support experimental.
+- Traffic to the model server stays on the laptop.
+- The sandbox's HTTPS traffic is opened by Docker Sandboxes to check the rules, and then sent on. The sandbox therefore sees Docker's certificate, not the company's. Windows must trust the company's certificate.
+- Zscaler Private Access gives internal sites an address in 100.64.0.0/10 by default. `rules.txt` blocks that range.
+
+### Known limits
+
+- **Review the agent's changes before you run, build or open them in another tool on Windows.** Code, build scripts and new files are not locked. Single files cannot be locked, because Windows ignores capitals: `.PRE-COMMIT-config.yaml` is the same file. So files such as `.pre-commit-config.yaml`, `package.json` and `conftest.py` are only listed when you close the agent, and VS Code extensions can run some before that. Files in `node_modules` are not listed.
+- The lock on the project is set inside the sandbox by `open.sh`. The sandbox itself can write to all of `PROJECTS`. Someone who opens a shell in it, without `open.sh`, is not locked.
+- Reading any website also makes it possible to send data out inside a web address. If that is not acceptable, replace `allow **:443 GET,HEAD /**` in `rules.txt` with the sites you need. A session that has opened the data folder has no internet, except for questions you approve.
+- The check on questions and files finds values from the data, not descriptions such as "the largest bakery in the north", initials, or words that stand for letters. You are the last check. With great effort, a misled agent could also signal something by which packages it installs, which is limited in number but not impossible. Project files are compared with names, emails and long numbers. A single amount, a first name or a value in code is not recognised, so look at the listed files yourself before you type `ok`.
+- After a session with data, do not click links in the agent's answers, and do not open HTML files or Markdown previews it made before you have read them as text. A web address or picture can carry data out through your own browser or VS Code.
+- Other programs on the laptop are not limited. Another AI tool on Windows, such as Claude Code or Copilot, can read your data folder and has internet. Do not use one there.
+- This covers only data in `in\files\data`, and Power BI files. Other customer data that you put in `PROJECTS` yourself, such as an Excel or CSV file, or paste into the chat, can be read by a session with internet.
+- When you save a Power BI report during a session with internet, it takes at least 5 seconds before the internet closes. A Power BI file inside a ZIP file or the Git history is not noticed.
+- Behind a proxy that looks up names itself, the private address ranges are checked by name only. Until `DENY_DOMAINS` lists them, internal websites may be readable. Setup shows a note while the list is empty.
+- The model server has no password. Other programs on the same laptop can use it.

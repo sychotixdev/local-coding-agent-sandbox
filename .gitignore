@@ -1,0 +1,5 @@
+# Settings of one laptop
+.env
+rules.local.txt
+# Has its own license. Add it only to your internal version, with git add -f
+tabular-editor/te-linux-x64.tar.gz
