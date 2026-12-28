@@ -25,7 +25,7 @@ function Save($name, $text) { [IO.File]::WriteAllText("$tmp\$name", $text, $utf8
 # ---- The files in the kit ----
 New-Settings
 Fails 'default settings are valid' 'no error' { Test-Settings }
-foreach ($f in Get-ChildItem "$kit\sandbox", "$kit\llm", "$kit\image\spec.yaml" -File) { Check "settings are filled in: $($f.Name)" ((Read-Template $f.FullName) -notmatch '{{') }
+foreach ($f in Get-ChildItem "$kit\sandbox", "$kit\llm" -File) { Check "settings are filled in: $($f.Name)" ((Read-Template $f.FullName) -notmatch '{{') }
 $json = Read-Template "$kit\sandbox\opencode.json" | ConvertFrom-Json
 Check 'OpenCode gets the context size' ($json.providers.local.models.qwen4.limit.context -eq $c.CONTEXT)
 Check 'notifications are off by default' ((Read-Template "$kit\sandbox\open.sh").Contains('{"attention":{"notifications":false}}'))
@@ -50,10 +50,10 @@ foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'),
   Fails "wrong $($bad[0]) stops" $bad[0] { Test-Settings }
 }
 
-New-Settings; $c.SBX_IMAGE_SHA256 = 'a' * 64
-Fails 'a checksum with an image from Docker Hub stops' 'build.ps1' { Test-Settings }
-$c.SBX_IMAGE = 'agent-base:20261228-2004'
-Fails 'an own image is allowed' 'no error' { Test-Settings }
+New-Settings; $c.BASE_IMAGE = 'public.ecr.aws/docker/library/debian:trixie-slim'
+Fails 'a base image without a checksum stops' 'BASE_IMAGE' { Test-Settings }
+$c.BASE_IMAGE = [regex]::Match([IO.File]::ReadAllText("$kit\team.env"), '(?m)^#BASE_IMAGE=(\S+)').Groups[1].Value
+Fails 'the base image in team.env is valid' 'no error' { Test-Settings }
 
 # ---- presets.ini ----
 New-Settings
@@ -99,7 +99,7 @@ $realGit = $env:GIT_CONFIG_GLOBAL
 $env:GIT_CONFIG_GLOBAL = Save 'gitconfig' "[user]`n`tname = Test`n`temail = test@example.com`n"
 $kit = "$tmp\kit"; $agent = "$tmp\agent"; $in = "$tmp\in"; $script:dry = $false
 Copy-Item $realKit $kit -Recurse
-Remove-Item "$kit\tabular-editor\*.gz", "$kit\image\*.tar"
+Remove-Item "$kit\tabular-editor\*.gz"
 git init -q "$in\files\mattpocock-skills"
 git -C "$in\files\mattpocock-skills" -c commit.gpgsign=false commit -q --allow-empty -m x
 $c.SKILLS_COMMIT = "$(git -C "$in\files\mattpocock-skills" rev-parse HEAD)"
@@ -181,19 +181,34 @@ Check 'rules opened by hand are removed' (@($calls -match 'policy rm').Count -eq
 $script:policy = @(@{ id = 'default-allow-all'; decision = 'allow'; scope = 'global'; editable = $false; resource_type = 'network'; resources = @('**') })
 Fails 'an open default stops' 'does not block by default' { Set-Sbx 6>$null }
 
-# ---- The sandbox image: from Docker Hub, or our own file ----
+# ---- The sandbox image: from Docker Hub, or built here ----
 New-Settings; $projects = "$tmp\projects"; $kit = "$tmp\kit"
-$script:calls = @(); New-Box
+$script:calls = @(); New-Box @(Get-Image)
 Check 'the image from Docker Hub is used as before' ("$($calls -match '^create')".Contains("$($c.SBX_IMAGE) $agent\start") -and !($calls -match 'template|--pull') -and (Read-Text "$agent\.setup\image.txt") -eq $c.SBX_IMAGE)
-$c.SBX_IMAGE = 'agent-base:20261228-2004'; $c.SBX_IMAGE_SHA256 = 'a' * 64
-$script:calls = @()
-Fails 'a missing image file stops' 'image is missing' { New-Box }
-Save 'kit\image\agent-base.tar' 'image' | Out-Null
-Fails 'a wrong image file stops' 'does not match SBX_IMAGE_SHA256' { New-Box }
-Check 'nothing is created then' (!$calls)
-$c.SBX_IMAGE_SHA256 = (Get-FileHash "$kit\image\agent-base.tar").Hash.ToLower()
-New-Box
-Check 'an own image is loaded first, and used without Docker Hub' ($calls[0] -like 'template load *agent-base.tar' -and $calls[1] -like "create * --pull never $agent\.setup\image $agent\start *" -and (Read-Text "$agent\.setup\image\spec.yaml") -like '*image: agent-base:20261228-2004*')
+$c.BASE_IMAGE = 'public.ecr.aws/x@sha256:' + 'a' * 64; $name = Get-ImageName
+Check 'the built image has a name of its own' ($name -match '^agent-base:[0-9a-f]{12}$' -and $name -eq (Get-ImageName))
+# A saved sandbox, as sbx writes it
+New-Item -ItemType Directory "$tmp\saved\blobs" | Out-Null
+Save 'saved\manifest.json' '[{"Config":"blobs/c","RepoTags":["x"],"Layers":["blobs/a","blobs/b"]}]' | Out-Null
+Save 'saved\blobs\c' '{"architecture":"amd64","os":"linux","config":{"Cmd":["bash"]},"rootfs":{"type":"layers","diff_ids":["sha256:1","sha256:2"]}}' | Out-Null
+Save 'saved\blobs\a' 'a' | Out-Null; Save 'saved\blobs\b' 'b' | Out-Null
+$realSbx = ${function:sbx}; $tar = "$env:SystemRoot\System32\tar.exe"
+function sbx {
+  $script:calls += "$args"; $global:LASTEXITCODE = 0
+  if ("$args" -like 'exec*' -and $script:broken) { $global:LASTEXITCODE = 1 }
+  if ("$args" -like 'template save*') { & $tar -cf $args[-1] -C "$tmp\saved" manifest.json blobs }
+  if ("$args" -like 'template load*') { New-Item -ItemType Directory -Force "$tmp\loaded" | Out-Null; & $tar -xf $args[-1] -C "$tmp\loaded" }
+}
+$script:broken = $true; $script:calls = @()
+Fails 'a failed build says what the laptop must reach' 'public.ecr.aws' { New-Box @(Get-Image) }
+Check 'the temporary sandbox is removed then, and nothing else is made' ($calls[-1] -eq 'rm agent-kit-build --force' -and !($calls -match '^create --clone|load'))
+$script:broken = $false; $script:calls = @(); New-Box @(Get-Image) 6>$null
+Check 'the built image is used without Docker Hub' (@($calls -like "create --clone * --pull never $agent\.setup\image $agent\start *").Count -eq 1 -and (Read-Text "$agent\.setup\image\spec.yaml") -like "*image: $name*")
+$list = Read-Text "$tmp\loaded\manifest.json" | ConvertFrom-Json | ForEach-Object { $_ }
+$config = Read-Text "$tmp\loaded\config.json" | ConvertFrom-Json
+Check 'the built image starts as the user agent and keeps its layers' ($list.RepoTags -eq $name -and "$($list.Layers)" -eq 'a b' -and $config.config.User -eq 'agent' -and "$($config.config.Cmd)" -eq 'sleep infinity' -and @($config.rootfs.diff_ids).Count -eq 2)
+Check 'the files of the build are removed' (!(Test-Path "$agent\.setup\build"))
+${function:sbx} = $realSbx
 $kit = $realKit; New-Settings
 
 # ---- The results folder is connected once, also to a sandbox of an older version ----

@@ -73,7 +73,7 @@ function Test-Settings {
   if ($c.SANDBOX -notmatch '^[a-z0-9][a-z0-9-]*[a-z0-9]$') { throw "SANDBOX may only have small letters, digits and dashes. Now: '$($c.SANDBOX)'" }
   if ($c.NOTIFICATIONS -cnotin 'true', 'false') { throw "NOTIFICATIONS must be true or false, in small letters. Now: '$($c.NOTIFICATIONS)'" }
   if ($c.SPEC_TYPE -cnotin 'none', 'draft-mtp') { throw "SPEC_TYPE must be none or draft-mtp. Now: '$($c.SPEC_TYPE)'" }
-  if ($c.SBX_IMAGE_SHA256 -and ($c.SBX_IMAGE_SHA256 -notmatch '^[0-9a-f]{64}$' -or $c.SBX_IMAGE -notmatch '^agent-base:[\w.-]+$')) { throw 'SBX_IMAGE and SBX_IMAGE_SHA256 must be the two lines that image\build.ps1 shows. For an image from Docker Hub, leave SBX_IMAGE_SHA256 empty.' }
+  if ($c.BASE_IMAGE -and $c.BASE_IMAGE -notmatch '^[\w.-]+\.[a-z]+/[\w./-]+@sha256:[0-9a-f]{64}$') { throw "BASE_IMAGE must be an address with a checksum, such as public.ecr.aws/docker/library/debian@sha256:... Now: '$($c.BASE_IMAGE)'" }
   if ($c.LLM_SOURCE -and !(Test-Path $c.LLM_SOURCE)) { throw "LLM_SOURCE does not exist: $($c.LLM_SOURCE)" }
 }
 
@@ -464,28 +464,69 @@ function Test-Clones {
   }
 }
 
-# Loads the team's own image, and returns what sbx create needs to use it without Docker Hub.
+# The name of the image. It changes when the base or the tools in it change, so that setup offers to rebuild.
+function Get-ImageName {
+  if (!$c.BASE_IMAGE) { return $c.SBX_IMAGE }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  $hash = [BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($c.BASE_IMAGE + (Read-Text "$kit\image\install.sh"))))
+  "agent-base:$($hash.Replace('-', '').Substring(0, 12).ToLower())"
+}
+
+function Save-Spec($folder, $image) {
+  New-Item -ItemType Directory -Force $folder | Out-Null
+  [IO.File]::WriteAllText("$folder\spec.yaml", (Read-Text "$kit\image\spec.yaml").Replace('image: IMAGE', "image: $image"), $utf8)
+}
+
+# Builds the image without Docker Hub or Docker Desktop: installs the tools in a temporary sandbox, and saves that.
+function New-Image($name) {
+  $work = "$agent\.setup\build"; $temp = 'agent-kit-build'
+  $tar = "$env:SystemRoot\System32\tar.exe"
+  if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+  Ask-Program sbx rm $temp --force | Out-Null  # left behind if setup was stopped
+  Save-Spec "$work\spec" $c.BASE_IMAGE
+  New-Item -ItemType Directory "$work\files", "$work\saved", "$work\image" | Out-Null
+  [IO.File]::WriteAllText("$work\files\install.sh", (Read-Text "$kit\image\install.sh"), $utf8)
+  try {
+    Run sbx create --name $temp --cpus $c.CPUS --memory $c.MEMORY "$work\spec" "$work\files"
+    Run sbx exec $temp sh install.sh
+    Run sbx stop $temp
+    Run sbx template save $temp "$name-build" --output "$work\saved.tar"
+  } catch { throw "The sandbox image could not be built. This laptop must be able to reach public.ecr.aws, deb.debian.org and pypi.org. The lines above say what went wrong. $_" }
+  finally { Ask-Program sbx rm $temp --force | Out-Null }
+  Ask-Program sbx template rm "$name-build" --force | Out-Null
+
+  # A saved sandbox starts as root and stops at once. So write the settings of the image again.
+  Run $tar -xf "$work\saved.tar" -C "$work\saved"
+  $list = Read-Text "$work\saved\manifest.json" | ConvertFrom-Json | ForEach-Object { $_ }
+  $config = Read-Text "$work\saved\$($list.Config)" | ConvertFrom-Json
+  $config.config = [ordered]@{
+    User = 'agent'; WorkingDir = '/home/agent/workspace'; Cmd = @('sleep', 'infinity')
+    Env = @('BASH_ENV=/etc/sandbox-persistent.sh', 'LANG=C.UTF-8', 'PATH=/home/agent/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
+  }
+  $layers = @(foreach ($layer in $list.Layers) { Split-Path $layer -Leaf; Move-Item "$work\saved\$layer" "$work\image" })
+  [IO.File]::WriteAllText("$work\image\config.json", ($config | ConvertTo-Json -Depth 20 -Compress), $utf8)
+  [IO.File]::WriteAllText("$work\image\manifest.json", (ConvertTo-Json -Depth 5 -Compress @(@{ Config = 'config.json'; RepoTags = @($name); Layers = $layers })), $utf8)
+  Run $tar -cf "$work\image.tar" -C "$work\image" manifest.json config.json @layers
+  Run sbx template load "$work\image.tar"
+  Remove-Item $work -Recurse -Force
+}
+
+# Returns what sbx create needs to use the image.
 function Get-Image {
-  if (!$c.SBX_IMAGE_SHA256) { return $c.SBX_IMAGE }
-  $file = "$kit\image\agent-base.tar"
-  if (!(Test-Path $file)) { throw "The sandbox image is missing. Put agent-base.tar in $kit\image. Whoever maintains the kit can give it to you." }
-  if ((Get-FileHash $file).Hash -ne $c.SBX_IMAGE_SHA256) { throw "$file does not match SBX_IMAGE_SHA256 in team.env, so it was not used. Get the file again." }
-  New-Item -ItemType Directory -Force "$agent\.setup\image" | Out-Null
-  [IO.File]::WriteAllText("$agent\.setup\image\spec.yaml", (Read-Template "$kit\image\spec.yaml"), $utf8)
-  Run sbx template load $file | Out-Host
+  if (!$c.BASE_IMAGE) { return $c.SBX_IMAGE }
+  $name = Get-ImageName
+  New-Image $name | Out-Host
+  Save-Spec "$agent\.setup\image" $name
   '--pull', 'never', "$agent\.setup\image"
 }
 
-function Get-ImageName { "$($c.SBX_IMAGE) $($c.SBX_IMAGE_SHA256)".Trim() }
-
-function New-Box {
+function New-Box($image) {
   New-Item -ItemType Directory -Force $projects, "$in\files", "$agent\results", "$agent\start" | Out-Null
   Ask-Program git -C "$agent\start" rev-parse --verify HEAD | Out-Null
   if ($LASTEXITCODE -or !(Test-Path "$agent\start\.git")) {
     Run git init -q "$agent\start"
     Run git -C "$agent\start" -c commit.gpgsign=false commit -q --allow-empty -m start
   }
-  $image = @(Get-Image)
   $script:created = $true
   Run sbx create --clone --name $box --cpus $c.CPUS --memory $c.MEMORY @image "$agent\start" "${in}:/in:ro"
   Run sbx mount $box "${projects}:/projects"  # not in the line above: only a later mount can be changed
@@ -508,7 +549,7 @@ function Set-Box {
   Step 'Sandbox'
   $now = Get-Box
   if (!$now) {
-    Change "Create the sandbox $box ($($c.CPUS) CPUs, $($c.MEMORY) memory)" { New-Box }
+    Change "Create the sandbox $box ($($c.CPUS) CPUs, $($c.MEMORY) memory)$(if ($c.BASE_IMAGE) { '. First build its image' })" { New-Box @(Get-Image) }
   }
   $image = (Read-Text "$agent\.setup\image.txt").Trim()
   $why = @()
@@ -518,9 +559,10 @@ function Set-Box {
     Change "Rebuild the sandbox: $($why -join ', and '). You are asked again first" {
       Write-Host '    Rebuilding deletes all chats with the agent. Your projects stay as they are.' -ForegroundColor Yellow
       if ((Read-Host '    Type yes to delete and rebuild, or press Enter to keep the sandbox') -eq 'yes') {
+        $new = @(Get-Image)  # first, so that the old sandbox stays when this fails
         Run sbx stop $box
         Run sbx rm $box --force
-        New-Box
+        New-Box $new
       } else { $script:notes += 'The sandbox was kept as it was.' }
     }
   }

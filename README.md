@@ -155,7 +155,7 @@ This is for your internal version.
 | Rules and skills for the agent | `agent/` (skills in `agent/skills/<name>/SKILL.md`) |
 | When people are reminded of old exports and results | `DATA_DAYS` and `RESULTS_DAYS` in `team.env` |
 | How the agent works with data | `agent/data-work.md`, and the tools in `sandbox/build.sh` |
-| The sandbox image, if Docker Hub is blocked | `image/`, see [below](#if-docker-hub-is-blocked) |
+| The sandbox image, if Docker Hub is blocked | `BASE_IMAGE` in `team.env`, and `image/`, see [below](#if-docker-hub-is-blocked) |
 | How the agent checks Power BI models | `tabular-editor/rules.md` |
 | OpenCode settings | `sandbox/opencode.json` |
 
@@ -166,20 +166,23 @@ Run `tests/test.ps1`, test the change on your own laptop, then push it. The test
 - **New OpenCode:** change `OPENCODE_VERSION` and `OPENCODE_SHA256`.
 - **New skills version:** change `SKILLS_VERSION` and `SKILLS_COMMIT`.
 - **New Python tools:** change `TOOLS_DATE`.
-- **New sandbox image:** `sbx create` with `shell` as the image shows the checksum of the current one. Put it in `SBX_IMAGE`. Setup then offers to rebuild each sandbox. If you use [your own image](#if-docker-hub-is-blocked), build it again instead.
+- **New sandbox image:** `sbx create` with `shell` as the image shows the checksum of the current one. Put it in `SBX_IMAGE`. Setup then offers to rebuild each sandbox. If setup builds the image, change `BASE_IMAGE` instead: see [below](#if-docker-hub-is-blocked).
 
 ## If Docker Hub is blocked
 
-The sandbox starts from an image on Docker Hub. If your company blocks that, build an image yourself, and share it as a file. It is the official Debian image from Amazon's public registry, with the tools that the kit needs. Ask your IT department whether you may bring in this file.
+The sandbox normally starts from an image on Docker Hub. If your company blocks that, setup can build the image on the laptop. It downloads the official Debian image from Amazon's public registry and installs the tools in a temporary sandbox. This takes about a minute, and needs no Docker Desktop, WSL or Docker account. Ask your IT department whether this is allowed.
 
-1. On a computer with Docker Desktop and internet, run `image\build.ps1`. It makes `image\agent-base.tar` (about 290 MB) and shows two lines.
-2. Put those lines in `team.env`, in place of `SBX_IMAGE` and `SBX_IMAGE_SHA256`, and push that.
-3. Put `agent-base.tar` in a place your colleagues can reach, such as a network share. Git ignores it.
-4. Everyone copies it to `image\` in their clone and runs `setup.cmd`. Setup checks the file against its checksum.
+1. In `team.env`, or in `.env` for one laptop, fill in `BASE_IMAGE` with the address that is ready there.
+2. Run `setup.cmd`. If you already have a sandbox, it offers to rebuild it. That deletes the chats with the agent.
 
-Laptops do not need Docker Desktop or a Docker account. Docker Sandboxes still tries to reach Docker, for example to look for its settings, but works without an answer. Other downloads must still work: GitHub, Hugging Face, npm and PyPI.
+The laptop must be able to reach `public.ecr.aws` and the server that it sends downloads to (in December 2026 `d2glxqk2uabbnd.cloudfront.net`), `deb.debian.org` and `pypi.org`, besides the other downloads of the kit. If you closed the web in `rules.txt`, allow GET for these there. Docker Sandboxes itself still tries to reach Docker, but works without an answer.
 
-**You are then responsible for security updates.** Build a new image every month, and replace the two lines and the file. Setup offers to rebuild each sandbox, which deletes the chats.
+**You are then responsible for security updates of the image.** Every month, put the newest checksum of the Debian image in `BASE_IMAGE`. Setup then offers to rebuild each sandbox, with the newest packages. The older image stays, about 110 MB: `sbx template ls` shows it, and `sbx template rm` removes it. This shows the checksum in PowerShell:
+
+```
+$t = (Invoke-RestMethod 'https://public.ecr.aws/token/?scope=repository:docker/library/debian:pull').token
+(Invoke-WebRequest -UseBasicParsing -Method Head -Headers @{ Authorization = "Bearer $t"; Accept = 'application/vnd.oci.image.index.v1+json' } https://public.ecr.aws/v2/docker/library/debian/manifests/trixie-slim).Headers['Docker-Content-Digest']
+```
 
 This was tested with Docker Sandboxes 0.57.0. It uses a small file in a format that Docker is replacing (`image/spec.yaml`), so test it before you change `SBX_VERSION`.
 
@@ -209,7 +212,7 @@ If you keep Docker Sandboxes, its settings and rules stay as setup left them. Se
 - **Results:** the agent sees a read-only copy of the results of its own project, and only once the data is open. It saves with the command `save-result`, which hands the file to `gate.py`. That refuses other kinds of files, Excel files with links, macros or formulas that can open something, and CSV files with formulas.
 - **Network:** that lock has no network of its own. Everything goes through `sandbox/gate.py`, which runs outside the lock, so the agent cannot change it. It closes the web when the data is opened. DNS, UDP and IPv6 do not work in the lock, and a filter in the kernel also closes VM sockets, a direct line to the Docker Sandboxes program on Windows.
 - **Terminal:** `sandbox/terminal.py` passes on only the terminal commands that OpenCode needs. You can copy from OpenCode as usual. Text from the agent cannot read your clipboard, or show a link that hides its address: with one click, such a link could send customer data out.
-- **Downloads:** the model, llama.cpp and OpenCode are checked against a SHA-256 in this repository, the skills against a commit, and the image against its digest, or the checksum of your own file. Python tools are limited by date, not by checksum. Docker Sandboxes comes from winget.
+- **Downloads:** the model, llama.cpp and OpenCode are checked against a SHA-256 in this repository, the skills against a commit, and the image against its digest, or the Debian image it is built from. Debian packages in a built image are checked against Debian's signature. Python tools are limited by date, not by checksum. Docker Sandboxes comes from winget.
 - **On Windows:** setup puts `AGENT_DIR\bin` first in your PATH. The command `opencode` there starts the agent in the sandbox. If you had installed OpenCode on Windows yourself, that command no longer starts it.
 - **Admin rights:** needed only to turn on HypervisorPlatform, and by the Docker Sandboxes installer if Windows asks.
 - **Model server:** `gate.py` passes on only text, and only to the models in `sandbox/opencode.json`. Other fields are left out, because the model server can also open web addresses, from Windows. A setting that OpenCode must send needs to be in `MODEL_FIELDS` there. Once the data is open, every prompt starts with a secret code, so that a later session cannot find it in the memory for saved prompts. The first answer after that takes longer.
