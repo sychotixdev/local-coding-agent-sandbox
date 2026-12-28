@@ -73,6 +73,7 @@ function Test-Settings {
   if ($c.SANDBOX -notmatch '^[a-z0-9][a-z0-9-]*[a-z0-9]$') { throw "SANDBOX may only have small letters, digits and dashes. Now: '$($c.SANDBOX)'" }
   if ($c.NOTIFICATIONS -cnotin 'true', 'false') { throw "NOTIFICATIONS must be true or false, in small letters. Now: '$($c.NOTIFICATIONS)'" }
   if ($c.SPEC_TYPE -cnotin 'none', 'draft-mtp') { throw "SPEC_TYPE must be none or draft-mtp. Now: '$($c.SPEC_TYPE)'" }
+  if ($c.SBX_IMAGE_SHA256 -and ($c.SBX_IMAGE_SHA256 -notmatch '^[0-9a-f]{64}$' -or $c.SBX_IMAGE -notmatch '^agent-base:[\w.-]+$')) { throw 'SBX_IMAGE and SBX_IMAGE_SHA256 must be the two lines that image\build.ps1 shows. For an image from Docker Hub, leave SBX_IMAGE_SHA256 empty.' }
   if ($c.LLM_SOURCE -and !(Test-Path $c.LLM_SOURCE)) { throw "LLM_SOURCE does not exist: $($c.LLM_SOURCE)" }
 }
 
@@ -321,6 +322,13 @@ function Set-Sbx {
       Run sbx daemon restart
     }
   }
+  # Docker normally turns this on over the internet. Where Docker Hub is blocked, it stays off.
+  if ((Has sbx) -and (Ask-Program sbx --no-input settings get feature.ssh) -notmatch '"enabled":\s*true') {
+    Change 'Turn on ssh in sbx and restart it' {
+      Run sbx settings set feature.ssh true
+      Run sbx daemon restart
+    }
+  }
   $settings = @{}
   if (Has sbx) {
     foreach ($s in (Ask-Json sbx settings ls --json)) { $settings[$s.key] = "$($s.value)".ToLower() }
@@ -456,6 +464,20 @@ function Test-Clones {
   }
 }
 
+# Loads the team's own image, and returns what sbx create needs to use it without Docker Hub.
+function Get-Image {
+  if (!$c.SBX_IMAGE_SHA256) { return $c.SBX_IMAGE }
+  $file = "$kit\image\agent-base.tar"
+  if (!(Test-Path $file)) { throw "The sandbox image is missing. Put agent-base.tar in $kit\image. Whoever maintains the kit can give it to you." }
+  if ((Get-FileHash $file).Hash -ne $c.SBX_IMAGE_SHA256) { throw "$file does not match SBX_IMAGE_SHA256 in team.env, so it was not used. Get the file again." }
+  New-Item -ItemType Directory -Force "$agent\.setup\image" | Out-Null
+  [IO.File]::WriteAllText("$agent\.setup\image\spec.yaml", (Read-Template "$kit\image\spec.yaml"), $utf8)
+  Run sbx template load $file | Out-Host
+  '--pull', 'never', "$agent\.setup\image"
+}
+
+function Get-ImageName { "$($c.SBX_IMAGE) $($c.SBX_IMAGE_SHA256)".Trim() }
+
 function New-Box {
   New-Item -ItemType Directory -Force $projects, "$in\files", "$agent\results", "$agent\start" | Out-Null
   Ask-Program git -C "$agent\start" rev-parse --verify HEAD | Out-Null
@@ -463,13 +485,14 @@ function New-Box {
     Run git init -q "$agent\start"
     Run git -C "$agent\start" -c commit.gpgsign=false commit -q --allow-empty -m start
   }
+  $image = @(Get-Image)
   $script:created = $true
-  Run sbx create --clone --name $box --cpus $c.CPUS --memory $c.MEMORY $c.SBX_IMAGE "$agent\start" "${in}:/in:ro"
+  Run sbx create --clone --name $box --cpus $c.CPUS --memory $c.MEMORY @image "$agent\start" "${in}:/in:ro"
   Run sbx mount $box "${projects}:/projects"  # not in the line above: only a later mount can be changed
   Run sbx mount $box "$agent\results:/results"
   New-Item -ItemType Directory -Force "$agent\.setup" | Out-Null
   [IO.File]::WriteAllText("$agent\.setup\projects.txt", $projects, $utf8)
-  [IO.File]::WriteAllText("$agent\.setup\image.txt", $c.SBX_IMAGE, $utf8)
+  [IO.File]::WriteAllText("$agent\.setup\image.txt", (Get-ImageName), $utf8)
 }
 
 # Tools and checks cannot be changed or run while the agent works.
@@ -490,7 +513,7 @@ function Set-Box {
   $image = (Read-Text "$agent\.setup\image.txt").Trim()
   $why = @()
   if ($now -and ("$($now.cpus)" -ne $c.CPUS -or $now.memory -ne $c.MEMORY)) { $why += "$($now.cpus) CPUs and $($now.memory) become $($c.CPUS) and $($c.MEMORY)" }
-  if ($now -and $image -and $image -ne $c.SBX_IMAGE) { $why += 'there is a new sandbox image' }
+  if ($now -and $image -and $image -ne (Get-ImageName)) { $why += 'there is a new sandbox image' }
   if ($why) {
     Change "Rebuild the sandbox: $($why -join ', and '). You are asked again first" {
       Write-Host '    Rebuilding deletes all chats with the agent. Your projects stay as they are.' -ForegroundColor Yellow

@@ -25,7 +25,7 @@ function Save($name, $text) { [IO.File]::WriteAllText("$tmp\$name", $text, $utf8
 # ---- The files in the kit ----
 New-Settings
 Fails 'default settings are valid' 'no error' { Test-Settings }
-foreach ($f in Get-ChildItem "$kit\sandbox", "$kit\llm" -File) { Check "settings are filled in: $($f.Name)" ((Read-Template $f.FullName) -notmatch '{{') }
+foreach ($f in Get-ChildItem "$kit\sandbox", "$kit\llm", "$kit\image\spec.yaml" -File) { Check "settings are filled in: $($f.Name)" ((Read-Template $f.FullName) -notmatch '{{') }
 $json = Read-Template "$kit\sandbox\opencode.json" | ConvertFrom-Json
 Check 'OpenCode gets the context size' ($json.providers.local.models.qwen4.limit.context -eq $c.CONTEXT)
 Check 'notifications are off by default' ((Read-Template "$kit\sandbox\open.sh").Contains('{"attention":{"notifications":false}}'))
@@ -49,6 +49,11 @@ foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'),
   New-Settings; $c[$bad[0]] = $bad[1]
   Fails "wrong $($bad[0]) stops" $bad[0] { Test-Settings }
 }
+
+New-Settings; $c.SBX_IMAGE_SHA256 = 'a' * 64
+Fails 'a checksum with an image from Docker Hub stops' 'build.ps1' { Test-Settings }
+$c.SBX_IMAGE = 'agent-base:20261228-2004'
+Fails 'an own image is allowed' 'no error' { Test-Settings }
 
 # ---- presets.ini ----
 New-Settings
@@ -94,7 +99,7 @@ $realGit = $env:GIT_CONFIG_GLOBAL
 $env:GIT_CONFIG_GLOBAL = Save 'gitconfig' "[user]`n`tname = Test`n`temail = test@example.com`n"
 $kit = "$tmp\kit"; $agent = "$tmp\agent"; $in = "$tmp\in"; $script:dry = $false
 Copy-Item $realKit $kit -Recurse
-Remove-Item "$kit\tabular-editor\*.gz"
+Remove-Item "$kit\tabular-editor\*.gz", "$kit\image\*.tar"
 git init -q "$in\files\mattpocock-skills"
 git -C "$in\files\mattpocock-skills" -c commit.gpgsign=false commit -q --allow-empty -m x
 $c.SKILLS_COMMIT = "$(git -C "$in\files\mattpocock-skills" rev-parse HEAD)"
@@ -145,6 +150,7 @@ function sbx {
   $script:calls += "$args"
   $global:LASTEXITCODE = 0
   if ("$args" -like '*settings ls*') { '[{"key":"telemetry.disabled","value":true},{"key":"model.server.enabled","value":false},{"key":"ssh.agentForwardingEnabled","value":false}]' }
+  if ("$args" -like '*settings get feature.ssh*') { '{"enabled":' + $script:sshOn + ',"variant":""}' }
   if ("$args" -like '*policy ls*') { @{ rules = $script:policy } | ConvertTo-Json -Depth 5 }
 }
 function New-Rule($id, $decision, $where, $methods, $path, $scope = 'global') {
@@ -157,14 +163,15 @@ $base = @(@{ id = 'default-deny-all'; decision = 'deny'; scope = 'global'; edita
 $n = 0
 $good = foreach ($rule in Get-Rules) { $k, $w, $m, $p = $rule -split ' '; $n++; New-Rule "r$n" $k $w $m $p }
 
-$script:calls = @(); $script:policy = $base
+$script:calls = @(); $script:policy = $base; $script:sshOn = 'false'
 Set-Sbx 6>$null
+Check 'ssh is turned on where Docker could not do it' ($calls -contains 'settings set feature.ssh true')
 Check 'a clean laptop gets every rule' (@($calls -like 'policy deny*').Count + @($calls -like 'policy allow*').Count -eq @(Get-Rules).Count)
 Check 'deny rules come first' ([array]::IndexOf($calls, @($calls -like 'policy allow*')[0]) -gt [array]::IndexOf($calls, @($calls -like 'policy deny*')[-1]))
 
-$script:calls = @(); $script:policy = $base + $good
+$script:calls = @(); $script:policy = $base + $good; $script:sshOn = 'true'
 Set-Sbx 6>$null
-Check 'nothing to do when the rules are right' (!($calls -match 'policy (allow|deny|rm)'))
+Check 'nothing to do when the rules are right' (!($calls -match 'policy (allow|deny|rm)|settings set|restart'))
 
 $script:calls = @()
 $script:policy = $base + $good + (New-Rule 'open1' 'allow' '**') + (New-Rule 'open2' 'allow' '**' $null $null 'sandbox:work') + (New-Rule 'other' 'allow' '**' $null $null 'sandbox:demo') + (New-Rule 'extra' 'deny' 'bad.example')
@@ -173,6 +180,21 @@ Check 'rules opened by hand are removed' (@($calls -match 'policy rm').Count -eq
 
 $script:policy = @(@{ id = 'default-allow-all'; decision = 'allow'; scope = 'global'; editable = $false; resource_type = 'network'; resources = @('**') })
 Fails 'an open default stops' 'does not block by default' { Set-Sbx 6>$null }
+
+# ---- The sandbox image: from Docker Hub, or our own file ----
+New-Settings; $projects = "$tmp\projects"; $kit = "$tmp\kit"
+$script:calls = @(); New-Box
+Check 'the image from Docker Hub is used as before' ("$($calls -match '^create')".Contains("$($c.SBX_IMAGE) $agent\start") -and !($calls -match 'template|--pull') -and (Read-Text "$agent\.setup\image.txt") -eq $c.SBX_IMAGE)
+$c.SBX_IMAGE = 'agent-base:20261228-2004'; $c.SBX_IMAGE_SHA256 = 'a' * 64
+$script:calls = @()
+Fails 'a missing image file stops' 'image is missing' { New-Box }
+Save 'kit\image\agent-base.tar' 'image' | Out-Null
+Fails 'a wrong image file stops' 'does not match SBX_IMAGE_SHA256' { New-Box }
+Check 'nothing is created then' (!$calls)
+$c.SBX_IMAGE_SHA256 = (Get-FileHash "$kit\image\agent-base.tar").Hash.ToLower()
+New-Box
+Check 'an own image is loaded first, and used without Docker Hub' ($calls[0] -like 'template load *agent-base.tar' -and $calls[1] -like "create * --pull never $agent\.setup\image $agent\start *" -and (Read-Text "$agent\.setup\image\spec.yaml") -like '*image: agent-base:20261228-2004*')
+$kit = $realKit; New-Settings
 
 # ---- The results folder is connected once, also to a sandbox of an older version ----
 $c.CPUS = '4'; $c.MEMORY = '6g'; $projects = "$tmp\projects"; $files = 'x'

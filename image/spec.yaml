@@ -1,0 +1,9 @@
+# Tells Docker Sandboxes to use our own image, instead of sbx/shell from Docker Hub.
+schemaVersion: "2"
+kind: sandbox
+name: agent-base
+displayName: Agent base
+description: Sandbox image built by the team
+sandbox:
+  image: {{SBX_IMAGE}}
+  entrypoint: ["bash", "-l"]
