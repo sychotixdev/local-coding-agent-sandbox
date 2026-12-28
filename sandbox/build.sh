@@ -34,7 +34,7 @@ for name in sql-check data-check; do
   printf '#!/bin/sh\nexec ~/data-tools/bin/python /in/setup/%s.py "$@"\n' $name > ~/.local/bin/$name
   chmod +x ~/.local/bin/$name
 done
-for name in open-data ask-web; do install /in/setup/gate-client.py ~/.local/bin/$name; done
+for name in open-data ask-web save-result; do install /in/setup/gate-client.py ~/.local/bin/$name; done
 
 # Tabular Editor CLI, if the team added it to the kit
 te=/in/files/tabular-editor/te-linux-x64.tar.gz

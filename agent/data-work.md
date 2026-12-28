@@ -16,7 +16,8 @@
 
 ## When you need real data
 Give the user one read-only query to run, and say what each possible result would mean. Ask for the least that answers the question: first counts and totals, then a few failing rows with only the needed columns, and names, emails and IDs masked. The user saves the result in `in\files\data`. Then run `open-data` to see it: this closes the internet for the session.
-Never copy rows or values from /in/files/data into project files, tests or documents. Make up test data instead.
+Give the user files with results through `save-result`, never through the project.
+Never copy rows or values from /in/files/data or /results into project files, tests or documents. Make up test data instead.
 
 ## Excel formulas
 Test every formula you write or change. Build a small workbook with openpyxl, work out the expected answers separately, and compare:
@@ -27,4 +28,4 @@ Test every formula you write or change. Build a small workbook with openpyxl, wo
 ## Files, notebooks and charts
 - Read Word, PDF, PowerPoint and Excel files with `data-python -m markitdown file`.
 - Run a notebook with `data-python -m jupyter nbconvert --to notebook --execute --output-dir /tmp file.ipynb`.
-- Save charts as PNG files. You cannot open a window.
+- Save charts as PNG files. You cannot open a window. With real data, make them in /tmp and use `save-result`.

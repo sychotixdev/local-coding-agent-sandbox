@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 trap { Write-Host "$_" -ForegroundColor Red; exit 1 }
 $settings = [IO.File]::ReadAllText("$PSScriptRoot\agent.json") | ConvertFrom-Json
-$Box = $settings.box; $Projects = $settings.projects; $Llm = $settings.llm; $Shared = $settings.shared; $DataDays = $settings.dataDays
+$Box = $settings.box; $Projects = $settings.projects; $Llm = $settings.llm; $Shared = $settings.shared; $DataDays = $settings.dataDays; $Results = $settings.results; $ResultsDays = $settings.resultsDays
 
 $encoding = [Console]::OutputEncoding
 try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { }  # Git writes accents in UTF-8
@@ -17,6 +17,9 @@ $path = $root.Substring($Projects.Length + 1).Replace('\', '/')
 if ($path -notmatch '^[\w .%/-]+$') { throw "The folder name $path has special characters. Rename it first." }
 if (!(Test-Path "$root\.git" -PathType Container)) { throw 'This is a Git worktree or submodule. Open the main clone instead.' }
 if ((Test-Path "$root\.git\config") -and [IO.File]::ReadAllText("$root\.git\config") -match '://[^/@\s]*:[^/@\s]*@|://[^/@\s]{40,}@|extraheader') { throw "The address of this clone contains a password or token, which the agent could read. Change it with 'git remote set-url', and let Git ask for your login." }
+
+# The sandbox does not start when a folder that it uses is gone.
+New-Item -ItemType Directory -Force $Results | Out-Null
 
 # The names of the models, or nothing if no program answers
 function Get-Models {
@@ -36,6 +39,8 @@ if ($models -notlike '*qwen4*') { throw "Another program uses port 8080, so the 
 New-Item -ItemType Directory -Force "$Shared\files\data" | Out-Null
 $old = @(Get-ChildItem "$Shared\files\data" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne "$Shared\files\data\README.txt" -and $_.CreationTime -lt (Get-Date).AddDays(-$DataDays) }).Count
 if ($old) { Write-Host "Your data folder has $old file(s) older than $DataDays days. Type data to open it, and delete what you no longer need." -ForegroundColor Yellow }
+$old = @(Get-ChildItem $Results -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne "$Results\README.txt" -and $_.LastWriteTime -lt (Get-Date).AddDays(-$ResultsDays) }).Count
+if ($old) { Write-Host "Your results folder has $old file(s) older than $ResultsDays days. Type results to open it, and delete what you no longer need." -ForegroundColor Yellow }
 # The sandbox cannot see that this window is closed. It stops the agent when this file no longer changes.
 $alive = "$Shared\alive\$PID"
 New-Item -ItemType Directory -Force "$Shared\alive" | Out-Null

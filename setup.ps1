@@ -65,7 +65,7 @@ function Test-Settings {
   }
   if ("$env:USERPROFILE\" -like "$($c.PROJECTS.TrimEnd('\'))\*") { throw 'PROJECTS may not be your user folder or a folder above it. The agent could then read your personal files and keys.' }
   if ("$($c.AGENT_DIR.TrimEnd('\'))\" -like "$($c.PROJECTS.TrimEnd('\'))\*") { throw 'AGENT_DIR may not be inside PROJECTS. The agent could then read your data folder while it has internet.' }
-  foreach ($key in 'CONTEXT', 'CPU_MOE', 'UBATCH', 'OUTPUT', 'CACHE_RAM', 'LLAMA_BUILD', 'CPUS', 'DATA_DAYS') {
+  foreach ($key in 'CONTEXT', 'CPU_MOE', 'UBATCH', 'OUTPUT', 'CACHE_RAM', 'LLAMA_BUILD', 'CPUS', 'DATA_DAYS', 'RESULTS_DAYS') {
     if ($c[$key] -notmatch '^\d+$') { throw "$key must be a whole number. Now: '$($c[$key])'" }
   }
   if ([int]$c.OUTPUT -ge [int]$c.CONTEXT) { throw 'OUTPUT must be smaller than CONTEXT.' }
@@ -403,6 +403,9 @@ function Set-Files {
 
   Update-File "$in\files\data\README.txt" "Put query results here. The agent opens them with open-data, and has no internet after that. Delete them when you are done.`n"
 
+  # Outside the folder in, because the agent can always read that one
+  Update-File "$agent\results\README.txt" "The agent saves files for you here, in a folder per project. They can hold customer data. The agent sees them only after open-data, without internet. Older versions are in _old. Delete what you no longer need.`n"
+
   # The team folder mirrors the kit, so files removed from the kit disappear here too.
   # Tabular Editor CLI is optional: its folder counts only once someone has added the download.
   $list = { param($root) if (Test-Path $root) { Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Substring($root.Length) + (Get-FileHash $_.FullName).Hash } } }
@@ -454,7 +457,7 @@ function Test-Clones {
 }
 
 function New-Box {
-  New-Item -ItemType Directory -Force $projects, "$in\files", "$agent\start" | Out-Null
+  New-Item -ItemType Directory -Force $projects, "$in\files", "$agent\results", "$agent\start" | Out-Null
   Ask-Program git -C "$agent\start" rev-parse --verify HEAD | Out-Null
   if ($LASTEXITCODE -or !(Test-Path "$agent\start\.git")) {
     Run git init -q "$agent\start"
@@ -463,6 +466,7 @@ function New-Box {
   $script:created = $true
   Run sbx create --clone --name $box --cpus $c.CPUS --memory $c.MEMORY $c.SBX_IMAGE "$agent\start" "${in}:/in:ro"
   Run sbx mount $box "${projects}:/projects"  # not in the line above: only a later mount can be changed
+  Run sbx mount $box "$agent\results:/results"
   New-Item -ItemType Directory -Force "$agent\.setup" | Out-Null
   [IO.File]::WriteAllText("$agent\.setup\projects.txt", $projects, $utf8)
   [IO.File]::WriteAllText("$agent\.setup\image.txt", $c.SBX_IMAGE, $utf8)
@@ -495,6 +499,18 @@ function Set-Box {
         Run sbx rm $box --force
         New-Box
       } else { $script:notes += 'The sandbox was kept as it was.' }
+    }
+  }
+
+  # Connect the results folder. Set-Files comes before this: open.sh of an older version would show it to sessions with internet.
+  # The next step comes after it, because that starts the lock.
+  $current = Get-Box
+  $mounted = @($current.mounts) -match ':/results(:rw)?$' -replace ':/results(:rw)?$', ''
+  if ($current -and "$mounted" -ne "$agent\results") {
+    Change "Let the agent save files for you in $agent\results" {
+      Wait-Sessions
+      if ($mounted) { Run sbx umount $box "${mounted}:/results" }
+      Run sbx mount $box "$agent\results:/results"
     }
   }
 
@@ -531,16 +547,17 @@ function Set-Box {
 function Set-Command {
   Step 'VS Code'
   # A .cmd file cannot hold accents reliably, so the folders are in a file of their own.
-  $settings = [ordered]@{ box = $box; projects = $projects; llm = $llm; shared = $in; dataDays = [int]$c.DATA_DAYS }
+  $settings = [ordered]@{ box = $box; projects = $projects; llm = $llm; shared = $in; dataDays = [int]$c.DATA_DAYS; results = "$agent\results"; resultsDays = [int]$c.RESULTS_DAYS }
   $new = [ordered]@{
     'agent.ps1' = Read-Text "$kit\agent.ps1"
     'agent.json' = $settings | ConvertTo-Json
     'opencode.cmd' = '@powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0agent.ps1"'
     'data.cmd' = "@explorer ""%~dp0..\in\files\data""`n@exit /b 0"
+    'results.cmd' = "@explorer ""%~dp0..\results""`n@exit /b 0"
   }
   $changed = @($new.Keys | Where-Object { (Read-Text "$agent\bin\$_").Trim() -cne ($new[$_] -replace '\r', '').Trim() })
   if ($changed) {
-    Change "Make the commands opencode (starts the agent) and data (opens your data folder) in $agent\bin" {
+    Change "Make the commands opencode (starts the agent), data (opens your data folder) and results (opens the files the agent saved) in $agent\bin" {
       New-Item -ItemType Directory -Force "$agent\bin" | Out-Null
       foreach ($name in $changed) { [IO.File]::WriteAllText("$agent\bin\$name", (($new[$name] -replace '\r', '').Trim() + "`n").Replace("`n", "`r`n"), $utf8) }
     }

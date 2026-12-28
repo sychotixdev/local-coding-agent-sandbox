@@ -45,7 +45,7 @@ Read-Settings (Save 'a.env' "$([char]0xFEFF)# note`n`nA = ""C:\my folder""  # co
 Check 'quotes, spaces and notes are removed' ($c.A -eq 'C:\my folder' -and $c.B -eq 'x#y' -and $c.C2 -eq $accent)
 Fails 'an unknown setting stops' 'Unknown setting' { Read-Settings (Save 'b.env' 'CONTXT=1') -Known }
 Fails 'a line without = stops' 'not NAME=value' { Read-Settings (Save 'c.env' 'hello') }
-foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'), @('PROJECTS', 'https://x/etl'), @('CONTEXT', '128K'), @('MEMORY', '6'), @('SANDBOX', 'my box'), @('OUTPUT', '999999'), @('NOTIFICATIONS', 'yes'), @('SPEC_TYPE', 'mtp')) {
+foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'), @('PROJECTS', 'https://x/etl'), @('CONTEXT', '128K'), @('MEMORY', '6'), @('SANDBOX', 'my box'), @('OUTPUT', '999999'), @('NOTIFICATIONS', 'yes'), @('SPEC_TYPE', 'mtp'), @('RESULTS_DAYS', 'x')) {
   New-Settings; $c[$bad[0]] = $bad[1]
   Fails "wrong $($bad[0]) stops" $bad[0] { Test-Settings }
 }
@@ -92,7 +92,7 @@ Fails 'errors hide passwords' '://***@' { Run cmd /c 'exit 1 & rem https://me:se
 # ---- Tabular Editor CLI is optional ----
 $realGit = $env:GIT_CONFIG_GLOBAL
 $env:GIT_CONFIG_GLOBAL = Save 'gitconfig' "[user]`n`tname = Test`n`temail = test@example.com`n"
-$kit = "$tmp\kit"; $in = "$tmp\in"; $script:dry = $false
+$kit = "$tmp\kit"; $agent = "$tmp\agent"; $in = "$tmp\in"; $script:dry = $false
 Copy-Item $realKit $kit -Recurse
 Remove-Item "$kit\tabular-editor\*.gz"
 git init -q "$in\files\mattpocock-skills"
@@ -100,6 +100,7 @@ git -C "$in\files\mattpocock-skills" -c commit.gpgsign=false commit -q --allow-e
 $c.SKILLS_COMMIT = "$(git -C "$in\files\mattpocock-skills" rev-parse HEAD)"
 $script:notes = @(); Set-Files 6>$null; $without = $files
 Check 'the data folder is there' (Test-Path "$in\files\data\README.txt")
+Check 'the results folder is there, outside the folder that the agent can always read' ((Test-Path "$agent\results\README.txt") -and !(Test-Path "$in\results"))
 Check 'setup says when Tabular Editor is missing' ("$notes" -like '*te-linux-x64.tar.gz*')
 Check 'no Tabular Editor without its download' (!(Test-Path "$in\files\tabular-editor") -and (Test-Path "$in\files\team\working-rules.md"))
 Save 'kit\tabular-editor\te-linux-x64.tar.gz' 'one' | Out-Null
@@ -173,6 +174,24 @@ Check 'rules opened by hand are removed' (@($calls -match 'policy rm').Count -eq
 $script:policy = @(@{ id = 'default-allow-all'; decision = 'allow'; scope = 'global'; editable = $false; resource_type = 'network'; resources = @('**') })
 Fails 'an open default stops' 'does not block by default' { Set-Sbx 6>$null }
 
+# ---- The results folder is connected once, also to a sandbox of an older version ----
+$c.CPUS = '4'; $c.MEMORY = '6g'; $projects = "$tmp\projects"; $files = 'x'
+New-Item -ItemType Directory -Force "$agent\.setup" | Out-Null
+$projects | Set-Content "$agent\.setup\projects.txt"
+function Get-Box { [pscustomobject]@{ id = 'x'; cpus = 4; memory = '6g'; mounts = $script:mounts } }
+function Wait-Sessions { $script:calls += 'wait' }
+function In-Box($command) { $script:calls += "in-box $command" }
+$script:calls = @(); $script:mounts = @("$tmp\in:/in:ro", "${projects}:/projects")
+Set-Box 6>$null
+$at = [array]::IndexOf($calls, "mount work $agent\results:/results")
+Check 'an existing sandbox gets the results folder, before its tools are updated' ($at -gt 0 -and $calls[$at - 1] -eq 'wait' -and $at -lt [array]::IndexOf($calls, 'in-box bash /in/setup/build.sh') -and !($calls -match 'umount|^rm'))
+$script:calls = @(); $script:mounts += "$agent\results:/results"
+Set-Box 6>$null
+Check 'the results folder is connected once' (!$calls)
+$script:calls = @(); $script:mounts = @("C:\old agent\results:/results")
+Set-Box 6>$null
+Check 'another results folder is disconnected first' (($calls -match 'mount') -join ';' -eq "umount work C:\old agent\results:/results;mount work $agent\results:/results")
+
 # ---- winget is needed only when sbx is missing or old ----
 function Get-CimInstance { [pscustomobject]@{ InstallState = 1 } }
 $script:dry = $true
@@ -191,6 +210,7 @@ Set-ItemProperty $envKey Path '%USERPROFILE%\bin;C:\tools' -Type ExpandString
 Set-Command 6>$null
 Check 'PATH gets one entry and keeps the rest' ((Get-Item $envKey).GetValue('Path', '', 'DoNotExpandEnvironmentNames') -eq "$agent\bin;%USERPROFILE%\bin;C:\tools")
 Check 'the command data opens the data folder' ((Read-Text "$agent\bin\data.cmd") -like '*in\files\data*')
+Check 'the command results opens the results folder' ((Read-Text "$agent\bin\results.cmd") -like '*..\results*')
 Check 'the command knows the folders' ((Read-Text "$agent\bin\agent.json" | ConvertFrom-Json).shared -eq $in)
 $script:changes = 0; Set-Command 6>$null
 Check 'the command is set up once' ($changes -eq 0)
@@ -200,7 +220,7 @@ $odd = "$tmp\Jos$([char]0xE9) x"
 New-Item -ItemType Directory "$odd\bin" | Out-Null
 Copy-Item "$agent\bin\*" "$odd\bin"
 Move-Item "$tmp\projects" "$odd\projects"
-[IO.File]::WriteAllText("$odd\bin\agent.json", (@{ box = 'work'; projects = "$odd\projects"; llm = 'x'; shared = "$odd\in"; dataDays = 7 } | ConvertTo-Json), $utf8)
+[IO.File]::WriteAllText("$odd\bin\agent.json", (@{ box = 'work'; projects = "$odd\projects"; llm = 'x'; shared = "$odd\in"; dataDays = 7; results = "$odd\results"; resultsDays = 90 } | ConvertTo-Json), $utf8)
 function Open-In($folder) { Push-Location $folder; try { cmd /c "$odd\bin\opencode.cmd" 2>&1 | Out-String } finally { Pop-Location } }
 git init -q "$tmp\elsewhere"
 Check 'the agent stays out of other folders' ((Open-In "$tmp\elsewhere") -like '*only works on projects in*')

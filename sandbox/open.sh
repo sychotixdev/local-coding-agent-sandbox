@@ -64,6 +64,8 @@ for item in .git "${make[@]}" .husky .githooks .devcontainer .vs .venv venv; do
 done
 echo '127.0.0.1 localhost host.docker.internal' > "$run/hosts"
 lock+=(--ro-bind "$run/in" /tmp/gate --ro-bind "$run/in/uv.toml" ~/.config/uv/uv.toml --ro-bind "$run/data" /in/files/data --ro-bind "$run/hosts" /etc/hosts)
+# The real results folder is only for gate.py. The agent sees a copy, which is empty until it opens the data.
+[ ! -d /results ] || lock+=(--ro-bind "$run/results" /results)
 lock+=(--sync-fd 7 --seccomp 9)  # no VM sockets, see gate.py
 for name in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; do lock+=(--setenv $name http://127.0.0.1:3128); done
 for name in no_proxy NO_PROXY; do lock+=(--setenv $name localhost,127.0.0.1,host.docker.internal); done

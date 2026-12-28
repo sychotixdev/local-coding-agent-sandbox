@@ -14,7 +14,8 @@ for address in {{DENY_TESTS}}; do blocked "$address"; done
 ! touch /in/x 2> /dev/null; result $? 'shared folder is read-only'
 # What the agent can change, tried in a made-up project in the real folder
 test=$(mktemp -d /projects/.agent-check-XXXXXX) || { echo 'FAIL  the sandbox cannot write to your PROJECTS folder'; exit 1; }
-trap 'rm -rf "$test" ~/venvs/*agent-check-*' EXIT
+results=/results/$(basename "$test")
+trap 'rm -rf "$test" ~/venvs/*agent-check-* /results/.agent-check-*' EXIT
 git init -q "$test"
 locked() { bash /in/setup/open.sh "$test" sh -c "$1" > /dev/null 2>&1; }
 locked 'touch new.txt'; result $? 'can edit files in the project'
@@ -78,6 +79,53 @@ started=$SECONDS; pkill -KILL -f "gate.py run .*$test"; wait $session
 [ $((SECONDS - started)) -lt 15 ]; result $? 'the agent stops when the program that guards the data stops'
 locked 'open-data; test -f /in/files/data/README.txt'; result $? 'sees the data after that'
 locked 'open-data; ask-web "What is DuckDB?" | grep -q "did not approve"'; result $? 'cannot send a question without the user'
+# The results folder: the agent sees it only without internet, and can only add to it
+python3 -c 'import os, sys; sys.exit(not os.path.ismount("/results"))'; result $? 'the results folder is connected'
+mkdir -p "$results" /results/.agent-check-other; echo old > "$results/old.txt"; echo other > /results/.agent-check-other/other.txt
+locked '[ -z "$(ls -A /results)" ] && ! touch /results/x && [ -z "$(find / -name ".agent-check-other" -not -path "/proc/*" 2> /dev/null)" ]'; result $? 'does not see the results folder before it opens the data'
+locked 'echo a > /tmp/early.csv; ! save-result /tmp/early.csv'; result $? 'cannot save results while it has internet'
+locked 'open-data; [ "$(cat /results/old.txt)" = old ] && [ "$(ls -A /results)" = old.txt ]'; result $? 'sees only the results of its own project after that'
+locked "open-data; ls /results/old.txt && { $site || $direct; }"; [ $? != 0 ]; result $? 'cannot read websites while it sees results'
+locked 'open-data; ! touch /results/x && ! rm -f /results/old.txt; [ -e /results/old.txt ]'; [ $? = 0 ] && [ "$(cat "$results/old.txt")" = old ]; result $? 'cannot change or delete results itself'
+locked 'open-data; echo new > /tmp/old.txt; save-result /tmp/old.txt && [ "$(cat /results/old.txt)" = new ]'; [ $? = 0 ] && [ "$(cat "$results/old.txt")" = new ] && [ "$(cat "$results"/_old/old\ *.txt)" = old ]; result $? 'saves a result, and keeps the older version'
+locked 'open-data; cd /tmp; for f in a.pkl a.html a.lnk a.xlsm con.csv "a:b.csv" .a.csv; do echo x > "$f"; ! save-result "$f" || exit 1; done
+  printf "a,b\n1,=1+1\n" > f.csv; ! save-result f.csv && echo x > g.xlsx && ! save-result g.xlsx'; result $? 'refuses files that can run or open something on Windows'
+[ "$(ls -A "$results" | sort | tr '\n' ' ')" = '_old old.txt ' ]; result $? 'does not keep refused files'
+~/data-tools/bin/python -B - << 'END'
+import sys, tempfile, zipfile; sys.path.insert(0, '/in/setup')
+from pathlib import Path
+import gate, openpyxl
+from openpyxl.chart import BarChart, Reference
+box = Path(tempfile.mkdtemp()); wrong = []
+def check(name, good, make):
+    make(box / name)
+    if (gate.result_problem(box / name) is None) != good: wrong.append((name, gate.result_problem(box / name)))
+def book(cell, link=None, chart=False):
+    def make(file):
+        b = openpyxl.Workbook(); s = b.active; s.append(['name', 'amount']); s.append([cell, -5])
+        if link: s['A3'].hyperlink = link
+        if chart: c = BarChart(); c.add_data(Reference(s, min_col=2, min_row=1, max_row=2)); s.add_chart(c, 'D2')
+        b.save(file)
+    return make
+def text(content): return lambda file: file.write_text(content, 'utf8')
+check('fine.xlsx', True, book('=SUM(B2:B2)', chart=True))
+check('web.xlsx', False, book('=WEBSERVICE("ht"&"tp")'))
+check('link.xlsx', False, book('x', 'https://example.com'))
+check('dde.xlsx', False, book("=cmd|'/c calc'!A0"))
+def coded(file):  # the same formula, with a letter written as a code
+    book('=WEBSERVICE("x")')(box / 'plain.xlsx')
+    with zipfile.ZipFile(box / 'plain.xlsx') as a, zipfile.ZipFile(file, 'w') as b:
+        for part in a.namelist(): b.writestr(part, a.read(part).replace(b'WEBSERVICE', b'&#87;EBSERVICE'))
+check('coded.xlsx', False, coded)
+check('fine.csv', True, text('id,change,note\n1,-5.2,"- call back, later"\n2,+3e-5,a@b.example\n3,-,=\n'.replace(',=', ',x')))
+check('semicolon.csv', False, text('a;b\n1;=1+1\n'))
+check('plus.csv', False, text('a,b\n1,"+WEBSERVICE(1)"\n'))
+check('at.csv', False, text('a\n@HYPERLINK("x")\n'))
+check('fake.png', False, text('x'))
+print(wrong) if wrong else None
+sys.exit(bool(wrong))
+END
+result $? 'recognises formulas and links in results'
 # Nothing from a session with data reaches a later one, which has internet
 locked 'open-data; mkdir -p sub/.git ~/.cache/keep "$VIRTUAL_ENV/keep"
   for f in sub/.git/x ~/.cache/keep/x "$VIRTUAL_ENV/keep/x"; do echo x > "$f"; done; chmod 500 ~/.cache/keep "$VIRTUAL_ENV/keep"

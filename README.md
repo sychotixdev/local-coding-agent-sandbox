@@ -43,7 +43,7 @@ If your company has internal websites, list their domains in `DENY_DOMAINS` in `
 6. In VS Code, open the user settings (JSON) and add `"git.autoRepositoryDetection": false`. VS Code then no longer opens Git repositories in subfolders by itself. The repository of the folder you open still works. The script reminds you while this is missing.
 7. Close VS Code completely and open it again, so that it finds the new command `opencode`.
 
-To update from your internal version: close OpenCode, `git pull`, then `setup.cmd`.
+To update, see [Update](#update).
 
 ## Make your own internal version
 
@@ -58,6 +58,21 @@ Do this before you add anything about your company, and before others use it.
 3. Put your internal domains in `DENY_DOMAINS` in `team.env`, so that they count for everyone.
 4. Protect the main branch and let someone review changes: whoever can change this repository can run programs on every laptop that updates from it.
 5. Decide who looks after it. That person watches for new versions and security fixes of Docker Sandboxes, OpenCode and llama.cpp. See [Change something for the team](#change-something-for-the-team).
+
+## Update
+
+Close OpenCode, get the new files, then double-click `setup.cmd`. It lists what it would change and waits for your `y`. Your `.env`, projects, data and chats stay.
+
+- **From your internal version, or a clone that is still linked to the public repository:** `git pull`.
+- **From a ZIP file:** unblock and extract the new one in a new folder. Copy `.env`, `rules.local.txt` and your Tabular Editor download to it, and make your other changes again.
+- **To bring a new public version into your internal version:** read the changes, merge them, and test on one laptop before you push. Conflicts are most likely in `team.env`.
+  ```
+  git fetch https://github.com/sychotixdev/local-coding-agent-sandbox.git main
+  git diff HEAD...FETCH_HEAD
+  git merge FETCH_HEAD
+  ```
+
+**To go back to a version without the results folder,** first disconnect that folder. The older version does not hide it, so sessions with internet could read it. Fill in your `SANDBOX` and `AGENT_DIR`: `sbx umount work "C:\agent\results:/results"`. The files stay on your laptop.
 
 ## Work on a project
 
@@ -86,6 +101,7 @@ The agent has no connection to Snowflake. You run the queries, and it works with
 
 - **Table structure:** run `snowflake/export-schema.sql` in Snowflake, and keep the CSV files in a Git repository `snowflake-schema` in your `PROJECTS` folder. Copy `snowflake/relationships.md` there too, remove its example lines, and let the agent draft the rest. This way it does not guess names and joins.
 - **Query results:** let the agent write the query. Type `data` in a terminal to open your data folder (`in\files\data` in your `AGENT_DIR`), save the result there, and tell the agent it is there. The agent opens the folder with `open-data`. From then on that session, including its subagents, has no internet. Delete the files when you are done.
+- **Files the agent makes for you:** ask for a list, workbook, chart or trained model, and the agent saves it in your results folder, outside your projects and Git. Type `results` in a terminal to open that folder (`results` in your `AGENT_DIR`, with a folder per project). Later sessions can use these files again: say "use the scores from last month". The agent then opens the data folder first, which closes the internet. Saving under the same name moves the older version to `_old`, and only you can delete files. It takes `.csv`, `.xlsx`, `.parquet`, `.png`, `.txt` and `.skops` files up to 200 MB. Opening the data takes longer with large results, because they are read again every time: about 25 seconds for a CSV file of 36 MB. So delete what you no longer need.
 - **Check of the files:** the agent first runs `data-check` on them. It finds double rows, days without rows, dates and names written in different ways, and joins that repeat rows. It cannot tell whether a number is right.
 - **Vague questions:** the agent asks you first when a question about data can mean different things, such as "our best customers". So look at its terminal now and then, or turn on notifications.
 - **Web questions once the data is open:** the agent can send a short question to a helper that has internet but sees no data, projects or conversation. A window on Windows shows you the exact question first. **Do not send it if it says anything about a customer.** Questions with values from the data, long numbers, email addresses, codes or unusual characters are refused before you see them.
@@ -137,7 +153,7 @@ This is for your internal version.
 | Which files are downloaded | `downloads.csv` |
 | What the sandbox may reach | `rules.txt`, and `DENY_DOMAINS` in `team.env` |
 | Rules and skills for the agent | `agent/` (skills in `agent/skills/<name>/SKILL.md`) |
-| When people are reminded of old exports | `DATA_DAYS` in `team.env` |
+| When people are reminded of old exports and results | `DATA_DAYS` and `RESULTS_DAYS` in `team.env` |
 | How the agent works with data | `agent/data-work.md`, and the tools in `sandbox/build.sh` |
 | How the agent checks Power BI models | `tabular-editor/rules.md` |
 | OpenCode settings | `sandbox/opencode.json` |
@@ -174,6 +190,7 @@ If you keep Docker Sandboxes, its settings and rules stay as setup left them. Se
 - **Default:** the sandbox blocks all network traffic. `rules.txt` opens two paths of the model server on the laptop, and reading (GET, HEAD) over HTTPS. Private address ranges and `DENY_DOMAINS` are blocked.
 - **Files:** the sandbox sees `in` (read-only) and `PROJECTS`. It gets your Git name and email, but no passwords, tokens or SSH keys, unless they are in those projects or files.
 - **Edits:** inside the sandbox, OpenCode runs in a second lock (`sandbox/open.sh`, using bubblewrap) that lets it change only the project you opened. Other projects, `.git`, `.vscode`, `.idea` and the folder with Git hooks are read-only, and so are `.husky`, `.githooks`, `.devcontainer`, `.vs`, `.venv` and `venv` if they exist, and it has no administrator rights and no Docker in the sandbox. Git and editor settings are locked because they can start programs on Windows, outside the sandbox.
+- **Results:** the agent sees a read-only copy of the results of its own project, and only once the data is open. It saves with the command `save-result`, which hands the file to `gate.py`. That refuses other kinds of files, Excel files with links, macros or formulas that can open something, and CSV files with formulas.
 - **Network:** that lock has no network of its own. Everything goes through `sandbox/gate.py`, which runs outside the lock, so the agent cannot change it. It closes the web when the data is opened. DNS, UDP and IPv6 do not work in the lock, and a filter in the kernel also closes VM sockets, a direct line to the Docker Sandboxes program on Windows.
 - **Terminal:** `sandbox/terminal.py` passes on only the terminal commands that OpenCode needs. You can copy from OpenCode as usual. Text from the agent cannot read your clipboard, or show a link that hides its address: with one click, such a link could send customer data out.
 - **Downloads:** the model, llama.cpp and OpenCode are checked against a SHA-256 in this repository, the skills against a commit, and the image against its digest. Python tools are limited by date, not by checksum. Docker Sandboxes comes from winget.
@@ -198,7 +215,9 @@ This was not tested behind a company proxy.
 - Reading any website also makes it possible to send data out inside a web address. If that is not acceptable, replace `allow **:443 GET,HEAD /**` in `rules.txt` with the sites you need. A session that has opened the data folder has no internet, except for questions you approve.
 - The check on questions and files finds values from the data, not descriptions such as "the largest bakery in the north", initials, or words that stand for letters. You are the last check. With great effort, a misled agent could also signal something by which packages it installs, which is limited in number but not impossible. Project files are compared with names, emails and long numbers. A single amount, a first name or a value in code is not recognised, so look at the listed files yourself before you type `ok`.
 - After a session with data, do not click links in the agent's answers, and do not open HTML files or Markdown previews it made before you have read them as text. A web address or picture can carry data out through your own browser or VS Code.
-- Other programs on the laptop are not limited. Another AI tool on Windows, such as Claude Code or Copilot, can read your data folder and has internet. Do not use one there.
+- Other programs on the laptop are not limited. Another AI tool on Windows, such as Claude Code or Copilot, can read your data and results folders and has internet. Do not use one there.
+- The check on files in the results folder can miss something. Do not click **Enable Content** or update links in an Excel file that the agent made.
+- Values in earlier results are recognised in questions and project files only when they are in a CSV, Excel or Parquet file. Those in a picture, a text file or a trained model are not.
 - This covers only data in `in\files\data`, and Power BI files. Other customer data that you put in `PROJECTS` yourself, such as an Excel or CSV file, or paste into the chat, can be read by a session with internet.
 - When you save a Power BI report during a session with internet, it takes at least 5 seconds before the internet closes. A Power BI file inside a ZIP file or the Git history is not noticed.
 - Behind a proxy that looks up names itself, the private address ranges are checked by name only. Until `DENY_DOMAINS` lists them, internal websites may be readable. Setup shows a note while the list is empty.
