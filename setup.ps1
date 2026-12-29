@@ -75,6 +75,7 @@ function Test-Settings {
   if ($c.MEMORY -notmatch '^\d+g$') { throw "MEMORY must look like 6g. Now: '$($c.MEMORY)'" }
   if ($c.SANDBOX -notmatch '^[a-z0-9][a-z0-9-]*[a-z0-9]$') { throw "SANDBOX may only have small letters, digits and dashes. Now: '$($c.SANDBOX)'" }
   if ($c.NOTIFICATIONS -cnotin 'true', 'false') { throw "NOTIFICATIONS must be true or false, in small letters. Now: '$($c.NOTIFICATIONS)'" }
+  if ($c.AZURE_LINUX -cnotin 'true', 'false') { throw "AZURE_LINUX must be true or false, in small letters. Now: '$($c.AZURE_LINUX)'" }
   if ($c.SPEC_TYPE -cnotin 'none', 'draft-mtp') { throw "SPEC_TYPE must be none or draft-mtp. Now: '$($c.SPEC_TYPE)'" }
   if ($c.BASE_IMAGE -and $c.BASE_IMAGE -notmatch '^[\w.-]+\.[a-z]+/[\w./-]+@sha256:[0-9a-f]{64}$') { throw "BASE_IMAGE must be an address with a checksum, such as public.ecr.aws/docker/library/debian@sha256:... Now: '$($c.BASE_IMAGE)'" }
   if ($c.LLM_SOURCE -and !(Test-Path $c.LLM_SOURCE)) { throw "LLM_SOURCE does not exist: $($c.LLM_SOURCE)" }
@@ -341,6 +342,7 @@ function Set-Sbx {
   if ($wrong) {
     Change "Change sbx settings and restart sbx: $($wrong -join ', ')" {
       foreach ($s in $wrong) { Run sbx settings set $s $goal[$s] }
+      Run sbx settings set feature.ssh true  # or ssh can stay off after a restart, until sbx has asked Docker
       Run sbx daemon restart
     }
   }
@@ -467,6 +469,19 @@ function Test-Clones {
   }
 }
 
+# With AZURE_LINUX, setup builds the image from the newest Azure Linux 3.0. Looks up its checksum, so that all steps use the same one.
+function Set-AzureLinux {
+  if ($c.AZURE_LINUX -ne 'true') { return }
+  $name = 'azurelinux/base/core'
+  $options = @(-split $c.CURL_OPTIONS)
+  $answer = Ask-Program curl.exe -sSfI -m 30 @options -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' "https://mcr.microsoft.com/v2/$name/manifests/3.0"
+  if ($answer -match '(?im)^docker-content-digest:\s*(sha256:[0-9a-f]{64})\s*$') { $c.BASE_IMAGE = "mcr.microsoft.com/$name@$($matches[1])"; return }
+  $before = (Read-Text "$agent\.setup\base.txt").Trim()
+  if ($before -notlike "mcr.microsoft.com/$name@*") { throw "Could not look up the newest Azure Linux image. This laptop must be able to reach mcr.microsoft.com. Behind the company proxy, fill in CURL_OPTIONS in .env. The answer was: $answer" }
+  $c.BASE_IMAGE = $before
+  Write-Host 'Could not check for a newer Azure Linux image, so setup goes on with the one from last time.' -ForegroundColor Yellow
+}
+
 # The name of the image. It changes when the base or the tools in it change, so that setup offers to rebuild.
 function Get-ImageName {
   if (!$c.BASE_IMAGE) { return $c.SBX_IMAGE }
@@ -537,6 +552,7 @@ function New-Box($image) {
   New-Item -ItemType Directory -Force "$agent\.setup" | Out-Null
   [IO.File]::WriteAllText("$agent\.setup\projects.txt", $projects, $utf8)
   [IO.File]::WriteAllText("$agent\.setup\image.txt", (Get-ImageName), $utf8)
+  [IO.File]::WriteAllText("$agent\.setup\base.txt", $c.BASE_IMAGE, $utf8)
 }
 
 # Tools and checks cannot be changed or run while the agent works.
@@ -566,6 +582,7 @@ function Set-Box {
         Run sbx stop $box
         Run sbx rm $box --force
         New-Box $new
+        if ($image -like 'agent-base:*' -and $image -ne (Get-ImageName)) { Ask-Program sbx template rm $image --force | Out-Null }
       } else { $script:notes += 'The sandbox was kept as it was.' }
     }
   }
@@ -701,6 +718,7 @@ foreach ($name in 'git', 'ssh') { if (!(Has $name)) { throw "Install $name first
 Update-Path
 
 Write-Host 'Looking at this laptop. Nothing is changed yet.'
+Set-AzureLinux
 $dry = $true
 Invoke-Setup
 if (!$changes) {

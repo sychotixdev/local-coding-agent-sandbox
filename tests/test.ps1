@@ -45,7 +45,7 @@ Read-Settings (Save 'a.env' "$([char]0xFEFF)# note`n`nA = ""C:\my folder""  # co
 Check 'quotes, spaces and notes are removed' ($c.A -eq 'C:\my folder' -and $c.B -eq 'x#y' -and $c.C2 -eq $accent)
 Fails 'an unknown setting stops' 'Unknown setting' { Read-Settings (Save 'b.env' 'CONTXT=1') -Known }
 Fails 'a line without = stops' 'not NAME=value' { Read-Settings (Save 'c.env' 'hello') }
-foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'), @('PROJECTS', 'https://x/etl'), @('CONTEXT', '128K'), @('MEMORY', '6'), @('SANDBOX', 'my box'), @('OUTPUT', '999999'), @('NOTIFICATIONS', 'yes'), @('SPEC_TYPE', 'mtp'), @('RESULTS_DAYS', 'x')) {
+foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'), @('PROJECTS', 'https://x/etl'), @('CONTEXT', '128K'), @('MEMORY', '6'), @('SANDBOX', 'my box'), @('OUTPUT', '999999'), @('NOTIFICATIONS', 'yes'), @('AZURE_LINUX', 'yes'), @('SPEC_TYPE', 'mtp'), @('RESULTS_DAYS', 'x')) {
   New-Settings; $c[$bad[0]] = $bad[1]
   Fails "wrong $($bad[0]) stops" $bad[0] { Test-Settings }
 }
@@ -193,6 +193,21 @@ $script:calls = @(); New-Box @(Get-Image)
 Check 'the image from Docker Hub is used as before' ("$($calls -match '^create')".Contains("$($c.SBX_IMAGE) $agent\start") -and !($calls -match 'template|--pull') -and (Read-Text "$agent\.setup\image.txt") -eq $c.SBX_IMAGE)
 $c.BASE_IMAGE = 'public.ecr.aws/x@sha256:' + 'a' * 64; $name = Get-ImageName
 Check 'the built image has a name of its own' ($name -match '^agent-base:[0-9a-f]{12}$' -and $name -eq (Get-ImageName))
+# Azure Linux: the newest image, or the one from last time when Microsoft does not answer
+function curl.exe { $global:LASTEXITCODE = 0; $script:answer }
+$c.BASE_IMAGE = ''; $script:answer = 'Docker-Content-Digest: sha256:' + 'b' * 64
+Set-AzureLinux
+Check 'the newest Azure Linux is not used unless you ask for it' (!$c.BASE_IMAGE)
+$c.AZURE_LINUX = 'true'; Set-AzureLinux
+$azure = 'mcr.microsoft.com/azurelinux/base/core@sha256:' + 'b' * 64
+Check 'AZURE_LINUX uses the newest image' ($c.BASE_IMAGE -eq $azure)
+$script:answer = 'curl: (6) no such host'; $c.BASE_IMAGE = ''
+Fails 'AZURE_LINUX stops when there is no image yet' 'mcr.microsoft.com' { Set-AzureLinux }
+[IO.File]::WriteAllText("$agent\.setup\base.txt", $azure, $utf8)
+Set-AzureLinux 6>$null
+Check 'and otherwise goes on with the image from last time' ($c.BASE_IMAGE -eq $azure)
+Remove-Item function:curl.exe
+$c.BASE_IMAGE = 'public.ecr.aws/x@sha256:' + 'a' * 64
 # A saved sandbox, as sbx writes it
 New-Item -ItemType Directory "$tmp\saved\blobs" | Out-Null
 Save 'saved\manifest.json' '[{"Config":"blobs/c","RepoTags":["x"],"Layers":["blobs/a","blobs/b"]}]' | Out-Null

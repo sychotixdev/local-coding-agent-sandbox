@@ -174,7 +174,7 @@ This is for your internal version.
 | Extra Python packages for data work | `DATA_PACKAGES` in `team.env`, or in `.env` for one laptop |
 | How the agent works with data | `agent/data-work.md`, which every session reads, and the standard tools in `sandbox/build.sh` |
 | How it works with SQL, Excel and models that predict something | `agent/guides/`. The agent reads one only when it needs it, because long rules make it slower. A new guide needs a line in `agent/data-work.md` |
-| The sandbox image, if Docker Hub is blocked | `BASE_IMAGE` in `team.env`, and `image/`, see [below](#if-docker-hub-is-blocked) |
+| The sandbox image, if Docker Hub is blocked | `AZURE_LINUX` or `BASE_IMAGE` in `team.env`, and `image/`, see [below](#if-docker-hub-is-blocked) |
 | How the agent checks Power BI models | `tabular-editor/rules.md` |
 | OpenCode settings | `sandbox/opencode.json` |
 
@@ -185,35 +185,32 @@ Run `tests/test.ps1`, test the change on your own laptop, then push it. The test
 - **New OpenCode:** change `OPENCODE_VERSION` and `OPENCODE_SHA256`.
 - **New skills version:** change `SKILLS_VERSION` and `SKILLS_COMMIT`.
 - **New Python tools:** change `TOOLS_DATE`.
-- **New sandbox image:** `sbx create` with `shell` as the image shows the checksum of the current one. Put it in `SBX_IMAGE`. Setup then offers to rebuild each sandbox. If setup builds the image, change `BASE_IMAGE` instead: see [below](#if-docker-hub-is-blocked).
+- **New sandbox image:** `sbx create` with `shell` as the image shows the checksum of the current one. Put it in `SBX_IMAGE`. Setup then offers to rebuild each sandbox. If setup builds the image, see [below](#if-docker-hub-is-blocked).
 
 ## If Docker Hub is blocked
 
 The sandbox normally starts from an image on Docker Hub. If your company blocks that, setup can build the image on the laptop. It downloads a small Linux image and installs the tools in a temporary sandbox. This takes a few minutes at most, and needs no Docker Desktop, WSL or Docker account. Ask your IT department whether this is allowed.
 
-There are two images to choose from. Both pass the same checks of the limits:
+There are two ways. Both pass the same checks of the limits:
 
-| Image | Comes from | Its packages come from |
-| --- | --- | --- |
-| Debian 13 | `public.ecr.aws` (Amazon), and the server that it sends downloads to (in December 2026 `d2glxqk2uabbnd.cloudfront.net`) | `deb.debian.org` |
-| Azure Linux 3.0 | `mcr.microsoft.com` (Microsoft), and the server that it sends downloads to (under `data.mcr.microsoft.com`) | `packages.microsoft.com` |
+| Setting | Image | Comes from | Its packages come from |
+| --- | --- | --- | --- |
+| `AZURE_LINUX=true` | The newest Azure Linux 3.0 | `mcr.microsoft.com` (Microsoft), and the server that it sends downloads to (under `data.mcr.microsoft.com`) | `packages.microsoft.com` |
+| `BASE_IMAGE=...` | The Debian 13 image with that checksum | `public.ecr.aws` (Amazon), and the server that it sends downloads to (in December 2026 `d2glxqk2uabbnd.cloudfront.net`) | `deb.debian.org` |
 
-1. In `team.env`, or in `.env` for one laptop, fill in `BASE_IMAGE` with one of the two addresses that are ready in `team.env`.
+1. Fill in one of these in `team.env`, or in `.env` for one laptop. For Debian, `team.env` has the address ready.
 2. Run `setup.cmd`. If you already have a sandbox, it offers to rebuild it. That deletes the chats with the agent.
 
 The laptop must be able to reach the servers of that image and `pypi.org`, besides the other downloads of the kit. If you closed the web in `rules.txt`, allow GET for these there. Docker Sandboxes itself still tries to reach Docker, but works without an answer.
 
-**You are then responsible for security updates of the image.** Every month, put the newest checksum of the image in `BASE_IMAGE`. Setup then offers to rebuild each sandbox, with the newest packages. The older image stays, about 110 MB: `sbx template ls` shows it, and `sbx template rm` removes it. This shows the checksum of the Debian image in PowerShell:
+**Security updates of the image** come only when the sandbox is rebuilt:
+
+- **Azure Linux:** every time you run `setup.cmd`, it looks for a newer image, and offers to rebuild the sandbox when there is one. Microsoft makes a new one about every week or two. Press Enter instead of typing `yes` to keep your sandbox and chats, and do it another time. So run setup at least every month.
+- **Debian:** every month, put the newest checksum of the image in `BASE_IMAGE`. Setup then offers to rebuild each sandbox. This shows the checksum in PowerShell:
 
 ```
 $t = (Invoke-RestMethod 'https://public.ecr.aws/token/?scope=repository:docker/library/debian:pull').token
 (Invoke-WebRequest -UseBasicParsing -Method Head -Headers @{ Authorization = "Bearer $t"; Accept = 'application/vnd.oci.image.index.v1+json' } https://public.ecr.aws/v2/docker/library/debian/manifests/trixie-slim).Headers['Docker-Content-Digest']
-```
-
-And this one shows that of Azure Linux:
-
-```
-(Invoke-WebRequest -UseBasicParsing -Method Head -Headers @{ Accept = 'application/vnd.docker.distribution.manifest.list.v2+json' } https://mcr.microsoft.com/v2/azurelinux/base/core/manifests/3.0).Headers['Docker-Content-Digest']
 ```
 
 This was tested with Docker Sandboxes 0.57.0. It uses a small file in a format that Docker is replacing (`image/spec.yaml`), so test it before you change `SBX_VERSION`.
@@ -244,7 +241,7 @@ If you keep Docker Sandboxes, its settings and rules stay as setup left them. Se
 - **Results:** the agent sees a read-only copy of the results of its own project, and only once the data is open. It saves with the command `save-result`, which hands the file to `gate.py`. That refuses names that Windows or another program acts on by itself. You get a warning about files that can run code or open web addresses, such as models, HTML files, and Excel or CSV files with formulas or links that open something. It does not block them.
 - **Network:** that lock has no network of its own. Everything goes through `sandbox/gate.py`, which runs outside the lock, so the agent cannot change it. It closes the web when the data is opened. DNS, UDP and IPv6 do not work in the lock, and a filter in the kernel also closes VM sockets, a direct line to the Docker Sandboxes program on Windows.
 - **Terminal:** `sandbox/terminal.py` passes on only the terminal commands that OpenCode needs. You can copy from OpenCode as usual. Text from the agent cannot read your clipboard, or show a link that hides its address: with one click, such a link could send customer data out.
-- **Downloads:** the model, llama.cpp and OpenCode are checked against a SHA-256 in this repository, the skills against a commit, and the image against its digest, or the image it is built from. Linux packages in a built image are checked against the signature of Debian or Microsoft. Python tools are limited by date, not by checksum. Docker Sandboxes comes from winget.
+- **Downloads:** the model, llama.cpp and OpenCode are checked against a SHA-256 in this repository, the skills against a commit, and the image against its digest, or the image it is built from. With `AZURE_LINUX`, that is the checksum that Microsoft's server gives when you run setup. Linux packages in a built image are checked against the signature of Debian or Microsoft. Python tools are limited by date, not by checksum. Docker Sandboxes comes from winget.
 - **On Windows:** setup puts `AGENT_DIR\bin` first in your PATH. The command `opencode` there starts the agent in the sandbox. If you had installed OpenCode on Windows yourself, that command no longer starts it.
 - **Admin rights:** needed only to turn on HypervisorPlatform, and by the Docker Sandboxes installer if Windows asks.
 - **Model server:** `gate.py` passes on only text, and only to the models in `sandbox/opencode.json`. Other fields are left out, because the model server can also open web addresses, from Windows. A setting that OpenCode must send needs to be in `MODEL_FIELDS` there. Once the data is open, every prompt starts with a secret code, so that a later session cannot find it in the memory for saved prompts. The first answer after that takes longer.
