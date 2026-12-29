@@ -40,7 +40,12 @@ If your company has internal websites, list their domains in `DENY_DOMAINS` in `
 3. Setup lists what it would change and waits for your `y`.
 4. If it had to turn on the Windows feature HypervisorPlatform, it asks you to restart Windows. Then double-click `setup.cmd` again. It continues where it stopped.
 5. In NVIDIA Control Panel, set **CUDA - Sysmem Fallback Policy** to **Prefer No Sysmem Fallback**. The script cannot do this.
-6. In VS Code, open the user settings (JSON) and add `"git.autoRepositoryDetection": false`. VS Code then no longer opens Git repositories in subfolders by itself. The repository of the folder you open still works. The script reminds you while this is missing.
+6. In VS Code, press `Ctrl+Shift+P`, choose **Preferences: Open User Settings (JSON)** and add these two lines:
+   ```
+   "git.autoRepositoryDetection": false,
+   "python.testing.autoTestDiscoverOnSaveEnabled": false
+   ```
+   With the first, VS Code no longer opens Git repositories in subfolders by itself. The repository of the folder you open still works. The script reminds you while this one is missing. With the second, saving a file no longer makes VS Code run test files such as `conftest.py` on Windows, before you have read them. It can still run them when you open a project that has pytest turned on, or refresh the tests.
 7. Close VS Code completely and open it again, so that it finds the new command `opencode`.
 
 To update, see [Update](#update).
