@@ -15,7 +15,7 @@ has checked it: a program can recognise a name, but not every way to hide one.
 
   gate.py run FOLDER PROJECT VENV SHELL_PID    started by open.sh
   gate.py values FOLDER RESULTS FILE...        lists the values in the data and in earlier results, to recognise them
-  gate.py result FILE                          checks a file that the agent wants to save; says what is wrong with it
+  gate.py result FILE                          checks a file that the agent wants to save; says what is wrong with it, or what to know before opening it
   gate.py flagged                              shows project files that may hold customer data; exit code 1 if there are any
   gate.py fine SUM                             the user says that those files are fine. SUM is the checksum of the list they saw
   gate.py own-power                            shows changed files that can start programs on Windows by themselves
@@ -59,8 +59,9 @@ HERE = "http://127.0.0.1:3128/"  # where the agent reaches this program, see ope
 POWER_FILES = re.compile(r"\.git|\.gitmodules|.*\.code-workspace|\.pre-commit-config\.ya?ml|\.?lefthook(-local)?\.\w+|\.lintstagedrc.*|package\.json|conftest\.py|sitecustomize\.py|.*\.pth|pyvenv\.cfg|python[\w.]*\.exe|\.envrc|\.?eslint(rc|\.config)\b.*|\.?prettier(rc|\.config)\b.*"
                          r"|desktop\.ini|.*\.(lnk|url|scf|library-ms|searchconnector-ms)", re.I)  # Explorer opens addresses in these by itself
 POWER_FOLDERS = {".git", ".vscode", ".idea", ".vs", ".husky", ".githooks", ".devcontainer"}
-RESULT_TABLES = {".csv", ".xlsx", ".parquet"}
-RESULT_KINDS = RESULT_TABLES | {".png", ".txt", ".skops"}  # not .md or .html: showing those can open web addresses. Not .pkl: opening it runs code
+RESULT_TABLES = {".csv", ".tsv", ".xlsx", ".xlsm", ".xls", ".parquet", ".json", ".jsonl"}
+RESULT_QUIET = {".parquet", ".json", ".jsonl", ".png", ".jpg", ".jpeg", ".txt", ".log", ".yml", ".yaml", ".toml", ".sql", ".skops"}  # opening one of these does nothing else
+RESULT_MODELS = {".pkl", ".pickle", ".joblib"}
 RESULT_SIZE = 200 << 20
 RESULT_UNPACKED = 2 << 30
 # Excel can open a web address, a file on a server or a program with these
@@ -216,10 +217,10 @@ def results_of(project):
 
 
 def results_in(folder):
-    """The results that the agent may see. Not older versions, and not files of another kind that the user put there."""
+    """The results that the agent may see. Not older versions."""
     if not folder or not folder.is_dir():
         return []
-    return [f for f in sorted(folder.iterdir()) if f.suffix.lower() in RESULT_KINDS and f.name[0] not in "~." and f.is_file() and not f.is_symlink()]
+    return [f for f in sorted(folder.iterdir()) if f.name[0] not in "~." and f.is_file() and not f.is_symlink()]
 
 
 def list_values(folder, results, flagged):
@@ -286,10 +287,10 @@ def problem(question, words):
 
 def name_problem(name):
     """Why a result cannot have this name, or None. It becomes a file on Windows."""
-    if Path(name).suffix.lower() not in RESULT_KINDS:
-        return f"only these kinds of files can be saved: {', '.join(sorted(RESULT_KINDS))}"
-    if not re.fullmatch(r"\w[\w .()+-]{0,99}", name) or re.match(r"(con|prn|aux|nul|com\d|lpt\d)\s*\.", name, re.I):
-        return "use a short name with only letters, digits, spaces, dots and dashes"
+    if not re.fullmatch(r"\w[\w .()+-]{0,90}\.\w{1,10}", name) or re.match(r"(con|prn|aux|nul|com\d|lpt\d)\s*\.", name, re.I):
+        return "use a short name with only letters, digits, spaces, dots and dashes, and an ending such as .csv"
+    if POWER_FILES.fullmatch(name):
+        return "Windows or another program can use a file with this name without the user opening it"
     return None
 
 
@@ -348,26 +349,39 @@ def workbook_problem(file):
 
 
 def result_problem(file):
-    """Why a file cannot be saved as a result, or None. The user opens it on Windows, outside the sandbox."""
+    """Why a file cannot be saved as a result, or None: it is not what its name says."""
     kind = file.suffix.lower()
     with open(file, "rb") as source:
         first = source.read(8)
+    starts = {".png": b"\x89PNG\r\n\x1a\n", ".parquet": b"PAR1", ".skops": b"PK\x03\x04", ".xlsx": b"PK\x03\x04"}
+    if not first.startswith(starts.get(kind, b"")):
+        return f"it is not a real {kind} file"
+    if kind in (".csv", ".tsv", ".txt") and "\0" in decode(file.read_bytes()):
+        return "it is not a text file"
+    return None
+
+
+def result_warning(file):
+    """What the user should know before opening a result on Windows, outside the sandbox, or None."""
+    kind = file.suffix.lower()
+    if kind in RESULT_MODELS:
+        return "can run code when you load it in Python on Windows. The agent can use it safely"
     if kind == ".xlsx":
         try:
             why = workbook_problem(file)
-        except (zipfile.BadZipFile, expat.ExpatError, ValueError, NotImplementedError, EOFError, zlib.error) as error:
-            why = f"a mistake: {error}"
-        return f"the Excel file has {why}" if why else None
-    if (kind == ".png" and first != b"\x89PNG\r\n\x1a\n") or (kind == ".parquet" and first[:4] != b"PAR1") or (kind == ".skops" and first[:4] != b"PK\x03\x04"):
-        return f"it is not a real {kind} file"
-    if kind in (".csv", ".txt"):
+        except (zipfile.BadZipFile, expat.ExpatError, ValueError, NotImplementedError, EOFError, zlib.error):
+            return "could not be checked for links and formulas that open something"
+        return f"has {why}" if why else None
+    if kind in (".csv", ".tsv"):
         text = decode(file.read_bytes())
-        if "\0" in text:
-            return "it is not a text file"
-        if kind == ".csv" and (found := CSV_FORMULA.search(text)):
-            line = len(text[:found.end()].splitlines())
-            return f"a cell on line {line} starts a formula, which Excel would run. Write the outcome instead, or put ' in front of the text"
-    return None
+        if found := CSV_FORMULA.search(text):
+            return f"has a formula on line {len(text[:found.end()].splitlines())}, which Excel runs when you open the file"
+        return None
+    if kind in (".md", ".markdown"):
+        return "has web addresses, which a preview can open" if opens_web(file) else None
+    if kind == ".py":
+        return "is a program. Read it before you run it on Windows"
+    return None if kind in RESULT_QUIET else "can run code or open web addresses when you open it"
 
 
 def place(file, folder, name):
@@ -694,7 +708,7 @@ class Gate:
         self.run, self.project, self.venv, self.shell = Path(run), project, venv, int(shell)
         self.open, self.connections, self.words, self.asking = True, set(), set(), asyncio.Lock()
         self.closed, self.reports = False, []  # closed: no web, although the data folder could not be opened yet
-        self.user, self.saved = None, []
+        self.user, self.saved = None, {}
         self.names, self.files, self.asked, self.downloads = None, {}, set(), {}
         self.opening, self.saving, self.prepared, self.tag = asyncio.Lock(), asyncio.Lock(), False, None
         self.models = set(json.loads(Path("/etc/opencode/opencode.json").read_text())["providers"]["local"]["models"])
@@ -897,16 +911,17 @@ class Gate:
                         size -= len(part)
                 # The agent made this file. So the program that reads it has no internet and can change nothing.
                 done = await asyncio.create_subprocess_exec(*self.reader(), "timeout", "300", "python3", __file__, "result", str(file), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, pass_fds=[self.filter.fileno()])
-                why = (await done.communicate())[0].decode().strip()
-                if done.returncode or why:
-                    return f"Not saved: {why or 'the file could not be checked'}."
+                out = (await done.communicate())[0]
+                why, warning = json.loads(out) if not done.returncode else (None, "could not be checked, so be careful when you open it")
+                if why:
+                    return f"Not saved: {why}."
                 saved = await asyncio.to_thread(place, file, folder, name)
                 shutil.copyfile(file, self.run / "results" / saved)
             finally:
                 shutil.rmtree(box, ignore_errors=True)
-        self.saved.append(saved)
+        self.saved[saved] = warning
         other = "" if saved == name else f" {name} is in use on Windows, so it has another name."
-        return f"Saved as {saved} in the results folder of the user, who can open it with the command results.{other} You see it in /results, also in later sessions after open-data."
+        return f"Saved as {saved} in the results folder of the user, who can open it with the command results.{other} You see it in /results, also in later sessions after open-data." + (f" The user gets this warning: {saved} {warning}. If it does not need that, save it again without it." if warning and Path(saved).suffix.lower() in (".csv", ".tsv", ".xlsx", ".md") else "")
 
     def close_web(self):
         self.closed = True
@@ -1112,8 +1127,8 @@ class Gate:
                 OWN_POWER.write_text(json.dumps(sorted({*old, *changed})))
         if self.saved:
             print(f"Saved in your results folder, under {plain(self.project.removeprefix('/projects/'))}. Type results to open it:")
-            for name in dict.fromkeys(self.saved):
-                print("  " + plain(name))
+            for name, warning in self.saved.items():
+                print("  " + plain(name) + (f"  - careful: it {plain(warning)}." if warning else ""))
         if not self.open and not warm:
             await asyncio.sleep(1)  # the agent stops together with its shell
             clean_up()
@@ -1126,7 +1141,9 @@ if __name__ == "__main__":
     if sys.argv[1] == "values":
         print(json.dumps(list_values(Path(sys.argv[2]), results_in(sys.argv[3] and Path(sys.argv[3])), [Path(f) for f in sys.argv[4:]])))
     elif sys.argv[1] == "result":
-        print(result_problem(Path(sys.argv[2])) or "")
+        file = Path(sys.argv[2])
+        why = result_problem(file)
+        print(json.dumps([why, None if why else result_warning(file)]))
     elif sys.argv[1] == "flagged":
         sys.exit(show_flagged())
     elif sys.argv[1] == "fine":

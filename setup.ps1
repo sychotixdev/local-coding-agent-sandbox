@@ -415,7 +415,7 @@ function Set-Files {
   Update-File "$in\files\data\README.txt" "Put query results here. The agent opens them with open-data, and has no internet after that. Delete them when you are done.`n"
 
   # Outside the folder in, because the agent can always read that one
-  Update-File "$agent\results\README.txt" "The agent saves files for you here, in a folder per project. They can hold customer data. The agent sees them only after open-data, without internet. Older versions are in _old. Delete what you no longer need.`n"
+  Update-File "$agent\results\README.txt" "The agent saves files for you here, in a folder per project. They can hold customer data. The agent sees them only after open-data, without internet. Opening them on Windows is up to you: read the warnings that you get when you close the agent. Older versions are in _old. Delete what you no longer need.`n"
 
   # The team folder mirrors the kit, so files removed from the kit disappear here too.
   # Tabular Editor CLI is optional: its folder counts only once someone has added the download.

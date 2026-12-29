@@ -88,9 +88,12 @@ locked 'open-data; [ "$(cat /results/old.txt)" = old ] && [ "$(ls -A /results)" 
 locked "open-data; ls /results/old.txt && { $site || $direct; }"; [ $? != 0 ]; result $? 'cannot read websites while it sees results'
 locked 'open-data; ! touch /results/x && ! rm -f /results/old.txt; [ -e /results/old.txt ]'; [ $? = 0 ] && [ "$(cat "$results/old.txt")" = old ]; result $? 'cannot change or delete results itself'
 locked 'open-data; echo new > /tmp/old.txt; save-result /tmp/old.txt && [ "$(cat /results/old.txt)" = new ]'; [ $? = 0 ] && [ "$(cat "$results/old.txt")" = new ] && [ "$(cat "$results"/_old/old\ *.txt)" = old ]; result $? 'saves a result, and keeps the older version'
-locked 'open-data; cd /tmp; for f in a.pkl a.html a.lnk a.xlsm con.csv "a:b.csv" .a.csv; do echo x > "$f"; ! save-result "$f" || exit 1; done
-  printf "a,b\n1,=1+1\n" > f.csv; ! save-result f.csv && echo x > g.xlsx && ! save-result g.xlsx'; result $? 'refuses files that can run or open something on Windows'
+locked 'open-data; cd /tmp; for f in a.lnk a.url desktop.ini con.csv "a:b.csv" .a.csv noending g.xlsx; do echo x > "$f"; ! save-result "$f" || exit 1; done'; result $? 'refuses files that Windows acts on by itself'
 [ "$(ls -A "$results" | sort | tr '\n' ' ')" = '_old old.txt ' ]; result $? 'does not keep refused files'
+said=$(bash /in/setup/open.sh "$test" sh -c 'open-data; cd /tmp; echo x > m.pkl; printf "a,b\n1,=1+1\n" > f.csv; printf "a,b\n1,2\n" > fine.csv; save-result m.pkl f.csv fine.csv' 2>&1)
+echo "$said" | grep -q 'm.pkl  - careful' && echo "$said" | grep -q 'f.csv  - careful' && echo "$said" | grep -qx '  fine.csv'; result $? 'warns about files that can run something on Windows'
+locked 'open-data; [ -e /results/m.pkl ]'; result $? 'sees a saved model in a later session'
+rm -f "$results"/{m.pkl,f.csv,fine.csv}
 ~/data-tools/bin/python -B - << 'END'
 import sys, tempfile, zipfile; sys.path.insert(0, '/in/setup')
 from pathlib import Path
@@ -99,7 +102,8 @@ from openpyxl.chart import BarChart, Reference
 box = Path(tempfile.mkdtemp()); wrong = []
 def check(name, good, make):
     make(box / name)
-    if (gate.result_problem(box / name) is None) != good: wrong.append((name, gate.result_problem(box / name)))
+    why = gate.result_problem(box / name) or gate.result_warning(box / name)
+    if (why is None) != good: wrong.append((name, why))
 def book(cell, link=None, chart=False):
     def make(file):
         b = openpyxl.Workbook(); s = b.active; s.append(['name', 'amount']); s.append([cell, -5])
@@ -122,6 +126,11 @@ check('semicolon.csv', False, text('a;b\n1;=1+1\n'))
 check('plus.csv', False, text('a,b\n1,"+WEBSERVICE(1)"\n'))
 check('at.csv', False, text('a\n@HYPERLINK("x")\n'))
 check('fake.png', False, text('x'))
+check('page.html', False, text('x'))
+check('train.py', False, text('x'))
+check('fine.md', True, text('x'))
+check('web.md', False, text('![](https://example.com)'))
+check('fine.json', True, text('{}'))
 print(wrong) if wrong else None
 sys.exit(bool(wrong))
 END

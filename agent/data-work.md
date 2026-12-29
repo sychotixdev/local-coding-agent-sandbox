@@ -19,6 +19,11 @@ Give the user one read-only query to run, and say what each possible result woul
 Give the user files with results through `save-result`, never through the project.
 Never copy rows or values from /in/files/data or /results into project files, tests or documents. Make up test data instead.
 
+## Models that predict something, such as churn
+- Judge a model only on rows that it was not trained on. This also goes for how well its probabilities fit.
+- Save four files with `save-result`, so that a later session can go on with it: NAME-scores.csv, NAME-model.joblib, NAME-train.py (the whole script, with a fixed random seed) and NAME-notes.txt (what is predicted, for which period, from which file and columns, what you left out and why, and the score).
+- To use a model again, first read its notes and script in /results. Then load the saved model, and do not train a new one unless the user asks. If it does not load, run the script again and say so.
+
 ## Excel formulas
 Test every formula you write or change. Build a small workbook with openpyxl, work out the expected answers separately, and compare:
 `formualizer.load_workbook("/tmp/t.xlsx").evaluate_cell("Sheet1", row, column)`
