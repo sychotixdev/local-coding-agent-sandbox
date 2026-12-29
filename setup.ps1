@@ -494,7 +494,7 @@ function New-Image($name) {
     Run sbx exec $temp sh install.sh
     Run sbx stop $temp
     Run sbx template save $temp "$name-build" --output "$work\saved.tar"
-  } catch { throw "The sandbox image could not be built. This laptop must be able to reach public.ecr.aws, deb.debian.org and pypi.org. The lines above say what went wrong. $_" }
+  } catch { throw "The sandbox image could not be built. This laptop must be able to reach $(($c.BASE_IMAGE -split '/')[0]), pypi.org, and deb.debian.org (for Debian) or packages.microsoft.com (for Azure Linux). The lines above say what went wrong. $_" }
   finally { Ask-Program sbx rm $temp --force | Out-Null }
   Ask-Program sbx template rm "$name-build" --force | Out-Null
 
