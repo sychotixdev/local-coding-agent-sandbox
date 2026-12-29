@@ -50,6 +50,10 @@ foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'),
   Fails "wrong $($bad[0]) stops" $bad[0] { Test-Settings }
 }
 
+foreach ($good in '', 'scikit-learn', 'scikit-learn statsmodels==0.14.5 markitdown[pdf]') { New-Settings; $c.DATA_PACKAGES = $good; Fails "extra packages are allowed: $good" 'no error' { Test-Settings } }
+foreach ($bad in 'a, b', 'a; rm', '$(x)', '--index-url') { New-Settings; $c.DATA_PACKAGES = $bad; Fails "wrong DATA_PACKAGES stops: $bad" 'DATA_PACKAGES' { Test-Settings } }
+New-Settings; $c.DATA_PACKAGES = 'some-package'
+Check 'extra packages are installed, and the agent is told' ((Read-Template "$kit\sandbox\build.sh") -match "xlsx\]' some-package\n" -and (Read-Template "$kit\sandbox\AGENTS.md") -match 'added to it: some-package')
 New-Settings; $c.BASE_IMAGE = 'public.ecr.aws/docker/library/debian:trixie-slim'
 Fails 'a base image without a checksum stops' 'BASE_IMAGE' { Test-Settings }
 $c.BASE_IMAGE = [regex]::Match([IO.File]::ReadAllText("$kit\team.env"), '(?m)^#BASE_IMAGE=(\S+)').Groups[1].Value

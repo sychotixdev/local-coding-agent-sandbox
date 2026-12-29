@@ -21,7 +21,7 @@ for t in ruff pytest sqlfluff 'pyright[nodejs]'; do uv tool install -q --reinsta
 # Tools for data work, apart from the projects' own packages. The command is data-python.
 uv venv -q --clear ~/data-tools
 uv pip install -q --python ~/data-tools --exclude-newer {{TOOLS_DATE}} pandas numpy matplotlib jupyter pandera pyarrow \
-  duckdb sqlglot datacompy openpyxl xlrd formualizer 'markitdown[docx,pdf,pptx,xlsx]'
+  duckdb sqlglot datacompy openpyxl xlrd formualizer 'markitdown[docx,pdf,pptx,xlsx]' {{DATA_PACKAGES}}
 cat > ~/.local/bin/data-python <<'END'
 #!/bin/sh
 export MPLBACKEND=Agg MPLCONFIGDIR=/tmp/matplotlib IPYTHONDIR=/tmp/ipython JUPYTER_RUNTIME_DIR=/tmp/jupyter

@@ -5,6 +5,7 @@
 - /in/files/data: query results the user has exported. It is empty until you run `open-data`. See "Real data" below.
 - /results: files you saved for the user in this project. Read-only, and empty until you run `open-data`.
 - There is no connection to Snowflake or any other database.
+- `data-python` is a Python with pandas and other tools for data work. Packages that the team added to it: {{DATA_PACKAGES}}
 - The web: read a page with `webfetch`, and search with the command `web-search WORDS`. Name the product and the function, for example `web-search snowflake flatten`, and it lists pages of the official documentation.
 
 # Real data

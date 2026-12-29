@@ -68,6 +68,9 @@ function Test-Settings {
   foreach ($key in 'CONTEXT', 'CPU_MOE', 'UBATCH', 'OUTPUT', 'CACHE_RAM', 'LLAMA_BUILD', 'CPUS', 'DATA_DAYS', 'RESULTS_DAYS') {
     if ($c[$key] -notmatch '^\d+$') { throw "$key must be a whole number. Now: '$($c[$key])'" }
   }
+  foreach ($name in -split $c.DATA_PACKAGES | Where-Object { $_ }) {
+    if ($name -notmatch '^[A-Za-z0-9][\w.-]*(\[[\w,.-]+\])?(==[\w.]+)?$') { throw "DATA_PACKAGES must be names of Python packages with spaces between them, such as: scikit-learn statsmodels==0.14.5. Now: '$($c.DATA_PACKAGES)'" }
+  }
   if ([int]$c.OUTPUT -ge [int]$c.CONTEXT) { throw 'OUTPUT must be smaller than CONTEXT.' }
   if ($c.MEMORY -notmatch '^\d+g$') { throw "MEMORY must look like 6g. Now: '$($c.MEMORY)'" }
   if ($c.SANDBOX -notmatch '^[a-z0-9][a-z0-9-]*[a-z0-9]$') { throw "SANDBOX may only have small letters, digits and dashes. Now: '$($c.SANDBOX)'" }

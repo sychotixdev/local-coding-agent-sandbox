@@ -111,7 +111,7 @@ The agent has no connection to Snowflake. You run the queries, and it works with
 - **After the session:** temporary files are removed. Every project file that changed while the data was open is listed, first those in which values from the data were found, with line numbers. Check them, and remove customer data before you commit. Until then, new sessions in every project start without internet. When they are fine, type `ok` when `opencode` asks. This also counts for your own changes in that time, and for files that you committed.
 - **Files that cannot be searched,** such as ZIP files, pictures, and Excel files with a password, are left out, and the agent tells you. So are files that take longer than 3 minutes or half the sandbox's memory to read: export fewer rows then. CSV, Excel, Word, PowerPoint, PDF and text files work. A scanned PDF opens, but its text is not recognised in questions.
 - Ask for totals before rows, and mask names and other personal data where you can. Close other agent sessions first: the data does not open while one is running.
-- **Tools:** pandas, numpy, matplotlib, jupyter, pandera, duckdb, sqlglot, datacompy, openpyxl, formualizer and markitdown, as the command `data-python` in the sandbox. It tests SQL in DuckDB and Excel formulas in Formualizer. Neither is the real program, so check the final result in Snowflake or Excel.
+- **Tools:** pandas, numpy, matplotlib, jupyter, pandera, duckdb, sqlglot, datacompy, openpyxl, formualizer, markitdown and scikit-learn, as the command `data-python` in the sandbox. To add a package, put its name in `DATA_PACKAGES` in `team.env` and run `setup.cmd`. Your chats stay. Packages that the agent installs itself are for one project. They are gone when the sandbox is rebuilt, and those installed after `open-data` when that session ends. It tests SQL in DuckDB and Excel formulas in Formualizer. Neither is the real program, so check the final result in Snowflake or Excel.
 
 ## Give it your KPI definitions
 
@@ -154,7 +154,8 @@ This is for your internal version.
 | What the sandbox may reach | `rules.txt`, and `DENY_DOMAINS` in `team.env` |
 | Rules and skills for the agent | `agent/` (skills in `agent/skills/<name>/SKILL.md`) |
 | When people are reminded of old exports and results | `DATA_DAYS` and `RESULTS_DAYS` in `team.env` |
-| How the agent works with data | `agent/data-work.md`, and the tools in `sandbox/build.sh` |
+| Extra Python packages for data work | `DATA_PACKAGES` in `team.env`, or in `.env` for one laptop |
+| How the agent works with data | `agent/data-work.md`, and the standard tools in `sandbox/build.sh` |
 | The sandbox image, if Docker Hub is blocked | `BASE_IMAGE` in `team.env`, and `image/`, see [below](#if-docker-hub-is-blocked) |
 | How the agent checks Power BI models | `tabular-editor/rules.md` |
 | OpenCode settings | `sandbox/opencode.json` |
