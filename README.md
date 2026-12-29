@@ -167,7 +167,8 @@ This is for your internal version.
 | Rules and skills for the agent | `agent/` (skills in `agent/skills/<name>/SKILL.md`) |
 | When people are reminded of old exports and results | `DATA_DAYS` and `RESULTS_DAYS` in `team.env` |
 | Extra Python packages for data work | `DATA_PACKAGES` in `team.env`, or in `.env` for one laptop |
-| How the agent works with data | `agent/data-work.md`, and the standard tools in `sandbox/build.sh` |
+| How the agent works with data | `agent/data-work.md`, which every session reads, and the standard tools in `sandbox/build.sh` |
+| How it works with SQL, Excel and models that predict something | `agent/guides/`. The agent reads one only when it needs it, because long rules make it slower. A new guide needs a line in `agent/data-work.md` |
 | The sandbox image, if Docker Hub is blocked | `BASE_IMAGE` in `team.env`, and `image/`, see [below](#if-docker-hub-is-blocked) |
 | How the agent checks Power BI models | `tabular-editor/rules.md` |
 | OpenCode settings | `sandbox/opencode.json` |

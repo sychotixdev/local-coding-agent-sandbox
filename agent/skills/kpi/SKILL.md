@@ -1,6 +1,6 @@
 ---
 name: kpi
-description: Makes or updates kpis.md, which says how each KPI is calculated, from a KPI dictionary and the measures of a Power BI model. Use when the user wants to set up, compare or check KPI definitions.
+description: Makes or updates kpis.md, with how each KPI is calculated, from a KPI dictionary and Power BI measures. Use when the user wants to set up, compare or check KPI definitions.
 ---
 # KPI definitions
 

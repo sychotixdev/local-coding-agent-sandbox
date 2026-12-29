@@ -111,6 +111,8 @@ $script:notes = @(); Set-Files 6>$null; $without = $files
 Check 'the data folder is there' (Test-Path "$in\files\data\README.txt")
 Check 'the results folder is there, outside the folder that the agent can always read' ((Test-Path "$agent\results\README.txt") -and !(Test-Path "$in\results"))
 Check 'setup says when Tabular Editor is missing' ("$notes" -like '*te-linux-x64.tar.gz*')
+$guides = @([regex]::Matches((Read-Text "$kit\agent\data-work.md"), '\*\*(\w+\.md)\*\*') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+Check 'every guide for the agent is named in data-work.md, and is there' ($guides -and "$guides" -eq "$((Get-ChildItem "$in\files\team\guides" -File).Name | Sort-Object)")
 Check 'no Tabular Editor without its download' (!(Test-Path "$in\files\tabular-editor") -and (Test-Path "$in\files\team\working-rules.md"))
 Save 'kit\tabular-editor\te-linux-x64.tar.gz' 'one' | Out-Null
 Set-Files 6>$null; $with = $files
