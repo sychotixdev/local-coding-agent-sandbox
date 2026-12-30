@@ -1,6 +1,7 @@
 # VS Code runs this before every tool that the agent uses, inside the agent's sandbox. It refuses:
 # - every tool, when the sandbox is off
 # - tools that are not in tools.txt, because some work outside the sandbox or can read other chats
+# - reading earlier chats, unless the data folder is open, because they can have customer data
 # - every tool in a chat that has seen customer data, unless the data folder is open. Then INTERNET_WITH_DATA counts
 # - files in the temporary folder of Windows. The agent has its own, which it may use without a question
 # - every tool while the data folder closes, because temporary files can still have customer data
@@ -26,7 +27,9 @@ try {
   $sandbox = try { [IO.File]::Open("$gate\sandbox-test.txt", 'Open', 'Write', 'ReadWrite, Delete').Close(); $false } catch [UnauthorizedAccessException] { $true }
   if (!$sandbox) { Refuse 'The sandbox is off, so the agent may not use tools. Tell the user to turn on Sandbox in the permissions menu of this chat.' }
 
-  if ([IO.File]::ReadAllLines("$gate\tools.txt") -cnotcontains $call.toolName) { Refuse "The tool $($call.toolName) is not allowed here, because it can work outside the sandbox or read other chats. Use the terminal or another tool." }
+  # Some versions of VS Code read earlier chats with the tool sql and another database than its own
+  $past = $call.toolName -ceq 'session_store_sql' -or ($call.toolName -ceq 'sql' -and "$($arguments.database)" -notin '', 'session')
+  if (!$past -and [IO.File]::ReadAllLines("$gate\tools.txt") -cnotcontains $call.toolName) { Refuse "The tool $($call.toolName) is not allowed here, because it can work outside the sandbox or read other chats. Use the terminal or another tool." }
 
   # The data folder or another folder opens now. Wait for it, because VS Code stops what runs while the sandbox changes.
   for ($i = 0; $i -lt 50; $i++) {
@@ -39,6 +42,15 @@ try {
   $asks = $call.toolName -eq 'powershell' -and $command.Trim() -match '^open-data(\.cmd)?$'
   if ($state -ne 'open' -and !$asks -and [IO.File]::ReadAllLines("$gate\locked.txt") -contains $call.sessionId) {
     Refuse 'This chat has seen customer data, so it can only work while the data folder is open. Run open-data as a command on its own, and then go on. For work that needs the internet, ask the user to start a new chat.'
+  }
+
+  if ($past) {
+    if ($state -ne 'open') { Refuse 'Earlier chats can have customer data, so you can only read them while the data folder is open. If the user asked for them, run open-data as a command on its own, and then try again. This chat then has no normal internet any more: tell the user.' }
+    if ($call.toolName -ceq 'session_store_sql') {
+      # Only the chats on this laptop. Otherwise the question also goes to GitHub.
+      Answer @{ modifiedArgs = @{ description = "$($arguments.description)"; query = "$($arguments.query)"; source = 'local' } }
+    }
+    Answer @{}
   }
 
   # VS Code asks about every file outside the project. The agent's own folder for temporary files needs no question,

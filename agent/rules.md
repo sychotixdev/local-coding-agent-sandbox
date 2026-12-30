@@ -23,6 +23,9 @@ applyTo: "**"
 - Rows and values from the data stay out of project files, tests and documents: make up test data.
 - Wait until a long command is done. The folders close when you have been idle for a while, and that stops it.
 
+# Earlier chats
+Only when the user asks for something from an earlier chat: run `open-data` on its own, and then use the tool session_store_sql with `source: "local"` and SQLite. Tell the user that this chat then has no normal internet.
+
 # Working rules
 - The steps of a skill win over these rules.
 - Work red-green: for each behaviour that you change, write one small test, see it fail, then make it pass.

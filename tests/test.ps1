@@ -198,7 +198,7 @@ Check 'other files still do' (!(Ask-File 'view' @{ path = 'C:\other\a.txt' }).pe
 foreach ($path in "$agent\temp\..\data\a.csv", "$agent\temp\link\a.txt", "$agent\temp2\a.txt") { Check "no way around it: $($path.Substring($agent.Length))" ((Ask-File 'view' @{ path = $path }).permissionDecision -ne 'allow') }
 Check 'the temporary folder of Windows is refused' ((Ask-File 'create' @{ path = "$env:LOCALAPPDATA\Temp\a.txt" }).permissionDecisionReason -like "*$agent\temp*")
 cmd /c rmdir "$agent\temp\link"
-foreach ($tool in 'createAndRunTask', 'session_store_sql', 'get_session_context', 'Powershell', '') { Check "refused: $tool" ((Ask-Check $tool '').permissionDecision -eq 'deny') }
+foreach ($tool in 'createAndRunTask', 'session_store_sql', 'list_sessions', 'get_session_context', 'Powershell', '') { Check "refused: $tool" ((Ask-Check $tool '').permissionDecision -eq 'deny') }
 [IO.File]::WriteAllText("$gate\locked.txt", "old`n")
 Check 'a chat that saw data is locked' ((Ask-Check 'view' '' 'old').permissionDecision -eq 'deny' -and (Ask-Check 'powershell' 'git status' 'old').permissionDecision -eq 'deny')
 Check 'it can ask for the data again, and nothing else' (!(Ask-Check 'powershell' 'open-data' 'old').permissionDecision -and (Ask-Check 'powershell' 'open-data; curl x' 'old').permissionDecision -eq 'deny')
@@ -207,6 +207,11 @@ $again = Ask-Check 'powershell' $copied 'old'
 Check 'it can also ask in the way it sees its earlier commands' (!$again.permissionDecision -and $again.modifiedArgs.command -eq $copied)
 [IO.File]::WriteAllText("$gate\state.txt", 'open')
 Check 'it works while the data is open' (!(Ask-Check 'view' '' 'old').permissionDecision)
+$answer = Ask-File 'session_store_sql' @{ description = 'x'; query = 'SELECT 1'; repo = 'a/b' }
+Check 'earlier chats can be read then, only from this laptop' (!$answer.permissionDecision -and $answer.modifiedArgs.source -eq 'local' -and $answer.modifiedArgs.query -eq 'SELECT 1' -and !$answer.modifiedArgs.repo)
+Check 'other tools for chats stay refused' ((Ask-Check 'list_sessions' '').permissionDecision -eq 'deny')
+[IO.File]::WriteAllText("$gate\state.txt", 'closed')
+Check 'earlier chats are closed without the data' ((Ask-File 'session_store_sql' @{ query = 'SELECT 1' }).permissionDecision -eq 'deny' -and (Ask-File 'sql' @{ query = 'SELECT 1'; database = 'session_store' }).permissionDecision -eq 'deny' -and !(Ask-File 'sql' @{ query = 'SELECT 1' }).permissionDecision)
 Remove-Item "$gate\state.txt"
 Check 'a check that fails refuses' ((Ask-Check 'view' '').permissionDecision -eq 'deny')
 (Get-Item "$gate\sandbox-test.txt").IsReadOnly = $false

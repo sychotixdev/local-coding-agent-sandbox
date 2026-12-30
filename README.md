@@ -100,7 +100,7 @@ The agent has no connection to Snowflake. You run the queries, and it works with
 
 1. When a task needs the data, the agent runs `open-data`. Its internet goes off, and then both folders open. This takes about 10 seconds, and counts for the agent in every VS Code window. Your own browser and terminal keep working normally.
 2. When the agent has been idle for 15 minutes (`CLOSE_MINUTES` in `team.env`), the folders close, its temporary files are deleted, and its normal internet comes back. This waits until long commands are done, such as training a model, for up to 12 hours. It also happens when you start VS Code again, but not when you close one of several windows.
-3. The chats that were used meanwhile are locked, also those that did not read the data. You can go on in them: the agent then opens the data again, without its normal internet. For work that needs the internet, start a new chat. It cannot read the older ones.
+3. The chats that were used meanwhile are locked, also those that did not read the data. You can go on in them: the agent then opens the data again, without its normal internet. For work that needs the internet, start a new chat. It can only read the older ones while the data folder is open.
 
 **The internet has two modes,** which you set in `team.env` or `.env`:
 
@@ -116,6 +116,7 @@ The status bar at the bottom of VS Code shows what the agent can use now, such a
 To close the folders sooner, click the status bar or type `close-data` in a terminal. This stops commands of the agent that still run.
 
 - VS Code may say **Sandboxing requires local network access** while the data is open. Ignore it. If you click it, Data gate turns the setting back within seconds.
+- **Earlier chats:** ask for what you need, such as "look in our earlier chats how we joined the orders". Because they can have customer data, the agent first runs `open-data`, so this chat is then locked too, with the internet of `INTERNET_WITH_DATA`. It only searches the chats on this laptop.
 - **Check of the files:** the agent first runs `data-check` on them. It finds double rows, days without rows, dates and names written in different ways, and joins that repeat rows. It cannot tell whether a number is right.
 - **SQL check:** `check` and `sql-check` look at the syntax, and whether the tables and columns exist in your export of the table structure. They cannot tell whether the result is right.
 - **Predicting something, such as churn:** say what you want to predict, from what, and from which date. Use only what was known before that date. A package such as OptBinning may need another Python version: give that project its own `.venv`, and install the packages before you use the data.
