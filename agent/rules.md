@@ -15,7 +15,7 @@ applyTo: "**"
 - `limits`: tests the sandbox. Run it when the user asks for limits, and show its list.
 - `data-python`: a Python with pandas, duckdb, sqlglot, openpyxl, matplotlib, formualizer, markitdown and {{DATA_PACKAGES}}. Read Word, PDF, PowerPoint and Excel files with `data-python -m markitdown FILE`. A project's own code uses the project's .venv.
 
-- `unlock-folder NAME`: the folders .git, .vscode, .idea, .husky and .githooks of a project are read-only for you. Only when the task needs a change there, run this on its own, for example `unlock-folder .vscode`. The user gets a question. When it says that the shell changed, the user allowed it.
+- `unlock-folder NAME`: the folders .git, .vscode, .idea, .husky, .githooks, .venv and venv of a project, and its folder with Git hooks, are read-only for you. You can use the packages in .venv. Only when the task needs a change there, such as installing a package, run this on its own, for example `unlock-folder .venv`. The user gets a question. When it says that the shell changed, the user allowed it.
 
 # Customer data
 {{AGENT_DIR}}\data (files from the user, read-only) and {{AGENT_DIR}}\results (files that you saved for the user) are closed. When a task needs them, first look up what you need on the internet. Then run `open-data` as a command on its own: it opens both folders. From then on, this chat has no internet, or only the few sites that `open-data` names. Never send customer data to them, also not in a search or an address. When it says that the shell changed, the folders are open.

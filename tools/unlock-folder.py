@@ -1,11 +1,14 @@
 """unlock-folder: asks the user to let the agent change a locked folder of this project, such as .vscode.
 
 unlock-folder .vscode"""
-import json, sys, time, uuid
+import json, subprocess, sys, time, uuid
 from pathlib import Path
 
 AGENT = Path("{{AGENT_PATH}}")
-LOCKED = [".git", ".vscode", ".idea", ".husky", ".githooks"]
+LOCKED = [".git", ".vscode", ".idea", ".husky", ".githooks", ".venv", "venv"]
+if hooks := subprocess.run(["git", "config", "--local", "core.hooksPath"], capture_output=True, text=True, encoding="utf-8").stdout.strip():
+    if Path(hooks).parts[0] not in LOCKED:  # .husky/_ unlocks with .husky
+        LOCKED.append(hooks)  # this project has its Git hooks in another folder
 
 if len(sys.argv) != 2 or sys.argv[1] not in LOCKED:
     sys.exit(f"Give one of these names: {' '.join(LOCKED)}")

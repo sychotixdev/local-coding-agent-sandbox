@@ -54,7 +54,15 @@ async function setNetwork(state) {
 }
 
 // These can start programs on Windows, outside the sandbox, so the agent may read but not change them.
-const LOCKED = ['.git', '.vscode', '.idea', '.husky', '.githooks'];
+const LOCKED = ['.git', '.vscode', '.idea', '.husky', '.githooks', '.venv', 'venv'];
+const gitSettings = folder => { try { return fs.readFileSync(path.join(folder, '.git', 'config'), 'utf8'); } catch { return ''; } };
+function lockedIn(folder) {
+  // A project can also have its Git hooks in another folder
+  const hooks = /^\s*hookspath\s*=\s*"?(.*?)"?\s*$/im.exec(gitSettings(folder))?.[1].replaceAll('\\\\', '\\');
+  const own = hooks ? path.resolve(folder, hooks) : folder, all = LOCKED.map(name => path.join(folder, name));
+  // Not when a folder above it is in the list, such as .husky for .husky\_, because they unlock together
+  return inside(own, folder) && low(own) !== low(folder) && !all.some(item => inside(own, item)) ? [...all, own] : all;
+}
 const unlocked = () => read('unlocked.txt').split('\n').filter(Boolean);
 let found = [], foundAt = 0;
 const hadGit = new Map(), warnedFor = new Set();
@@ -78,9 +86,7 @@ function projects() {
     if (git || isOpen) try { fs.mkdirSync(path.join(folder, '.vscode'), { recursive: true }); } catch { }
     if (git && isOpen && hadGit.get(low(folder)) === false) warnOnce(`git ${low(folder)}`, `${folder} now has a .git folder. If you did not make it, the agent did: delete it before you use Git there, because its settings can start programs.`);
     hadGit.set(low(folder), git);
-    let settings = '';
-    try { settings = fs.readFileSync(path.join(folder, '.git', 'config'), 'utf8'); } catch { }
-    if (/:\/\/[^/@\s]*:[^/@\s]*@|:\/\/[^/@\s]{40,}@|extraheader/i.test(settings)) warnOnce(`password ${low(folder)}`, `${folder}\\.git\\config contains a password or token, which the agent can read. Remove it from the address with "git remote set-url", and let Git ask for your login.`);
+    if (/:\/\/[^/@\s]*:[^/@\s]*@|:\/\/[^/@\s]{40,}@|extraheader/i.test(gitSettings(folder))) warnOnce(`password ${low(folder)}`, `${folder}\\.git\\config contains a password or token, which the agent can read. Remove it from the address with "git remote set-url", and let Git ask for your login.`);
   }
   foundAt = Date.now();
   return found = [...all.items.values()].sort();
@@ -93,7 +99,7 @@ async function setFolders(open) {
   const ours = {
     readwritePaths: [ASK, TEMP, ...(open ? [results] : [])],
     readonlyPaths: [config.projects, path.join(config.agent, 'bin'), path.join(config.agent, 'tools'), GATE, ...config.programs, ...(open ? [data] : []),
-      ...projects().flatMap(folder => LOCKED.map(name => path.join(folder, name))).filter(item => !unlocked().some(other => low(other) === low(item)))],
+      ...projects().flatMap(lockedIn).filter(item => !unlocked().some(other => low(other) === low(item)))],
     // Files of all programs are in the temporary folder of Windows, so the agent has its own.
     deniedPaths: [os.tmpdir(), ...(open ? [] : PRIVATE)],
   };
@@ -264,11 +270,13 @@ async function askUnlock() {
     fs.rmSync(taken, { recursive: true, force: true });
     const id = String(want.id).replace(/[^\w-]/g, '').slice(0, 40);
     const project = projects().find(folder => low(folder) === low(want.project));
+    const target = project && lockedIn(project).find(item => low(item) === low(path.resolve(project, String(want.name))));
     let allowed = false;
-    if (project && LOCKED.includes(want.name)) {
-      const target = path.join(project, want.name);
-      const detail = `${target}\n\nThis folder can start programs on your laptop, outside the sandbox. It is locked again when the agent is done. Look at the changes before you go on.${want.name === '.git' ? ' Source Control does not show changes in .git.' : ''}`;
-      allowed = await vscode.window.showWarningMessage(`The agent asks to change ${want.name} in ${path.basename(project)}. Allow this?`, { modal: true, detail }, 'Allow') === 'Allow';
+    if (target) {
+      const name = path.relative(project, target);
+      const hidden = ['.git', '.venv', 'venv'].includes(name) ? ` Source Control does not show changes in ${name}.` : '';
+      const detail = `${target}\n\nThis folder can start programs on your laptop, outside the sandbox. It is locked again when the agent is done. Look at the changes before you go on.${hidden}`;
+      allowed = await vscode.window.showWarningMessage(`The agent asks to change ${name} in ${path.basename(project)}. Allow this?`, { modal: true, detail }, 'Allow') === 'Allow';
       if (allowed) {
         write('unlocked.txt', [...new Set([...unlocked(), target])].join('\n') + '\n');
         await wait(4000);  // the settings change within a second, and VS Code then starts a new shell

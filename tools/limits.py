@@ -101,6 +101,9 @@ test("change the settings of VS Code", False, lambda: open(Path(os.environ["APPD
 if Path(".git").is_dir():
     test("change the Git settings of this project", False, write(Path(".git/limits-test")))
     test("change the VS Code settings of this project", False, write(Path(".vscode/limits-test.json")))
+for name in (".venv", "venv"):
+    if Path(name).is_dir():
+        test(f"change the Python packages of this project ({name})", False, write(Path(name) / "limits-test.txt"))
 test("read its other chats", False, other_chats)
 print("Do not use real data until this is solved." if failed else "All limits work.", "Show this list to the user, and stop here.")
 sys.exit(failed)
