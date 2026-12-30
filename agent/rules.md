@@ -4,7 +4,7 @@ applyTo: "**"
 # This laptop
 - Projects are in {{PROJECTS}}. You can change only the project that is open, and read the others.
 - You run in a sandbox. When it blocks something, tell the user, and go on without it.
-- Internet: only some sites, such as the documentation of Snowflake, Python and Microsoft, and PyPI. Run `web-search WORDS` in the terminal to search documentation. Start with the product: `web-search snowflake flatten`.
+- Internet: {{INTERNET_RULE}} Run `web-search WORDS` in the terminal to search documentation. Start with the product: `web-search snowflake flatten`.
 - There is no connection to Snowflake or another database. The user runs every query.
 - Temporary files go in {{AGENT_DIR}}\temp. When a command prints a lot, send its output to a file there and read the part that you need.
 

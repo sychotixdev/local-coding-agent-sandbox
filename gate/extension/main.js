@@ -15,7 +15,9 @@ const ASK = path.join(config.agent, 'ask');    // the agent can write here
 const TEMP = path.join(config.agent, 'temp');  // the agent's temporary files
 const PRIVATE = [path.join(config.agent, 'data'), path.join(config.agent, 'results')];
 const SESSIONS = path.join(process.env.COPILOT_HOME || path.join(os.homedir(), '.copilot'), 'session-state');
-const LEADER_GONE = 10000;
+const GONE = 10000;         // a VS Code window that was silent for this long is gone
+const LONGEST = 12 * 3600000;  // a chat that wrote nothing for this long is not working any more
+let STORE;                  // this extension's own folder, set when it starts
 
 const file = name => path.join(GATE, name);
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -28,6 +30,7 @@ const log = text => {
   logged = text;
    try { fs.appendFileSync(file('log.txt'), `${new Date().toISOString()} ${text}\n`); } catch { }
 };
+const low = item => path.resolve(String(item)).toLowerCase();
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const inside = (item, folder) => `${path.resolve(item)}\\`.toLowerCase().startsWith(`${path.resolve(folder)}\\`.toLowerCase());
 
@@ -54,9 +57,14 @@ async function setNetwork(state) {
 const LOCKED = ['.git', '.vscode', '.idea', '.husky', '.githooks'];
 const unlocked = () => read('unlocked.txt').split('\n').filter(Boolean);
 let found = [], foundAt = 0;
+const hadGit = new Map(), warnedFor = new Set();
+const warnOnce = (key, text) => { if (!warnedFor.has(key)) { warnedFor.add(key); vscode.window.showWarningMessage(text); } };
 function projects() {
   if (Date.now() - foundAt < 10000) return found;
-  const all = new Set((vscode.workspace.workspaceFolders || []).map(item => item.uri.fsPath.replace(/^[a-z]:/, drive => drive.toUpperCase())));
+  // Windows does not see a difference between capitals and small letters, so each folder is in the list once
+  const all = { items: new Map(), add(folder) { if (!this.items.has(low(folder))) this.items.set(low(folder), folder); } };
+  const opened = windows().flatMap(item => item.folders);  // the folders that are open in all windows
+  opened.forEach(folder => all.add(folder));
   const search = (folder, depth) => {  // clones can be in subfolders, such as one per client
     let items = [];
     try { items = fs.readdirSync(folder, { withFileTypes: true }); } catch { }
@@ -65,9 +73,17 @@ function projects() {
   };
   search(config.projects, 0);
   // Only what exists can be locked. VS Code can start programs with the settings in this folder, so it has to exist.
-  for (const folder of all) if (fs.existsSync(path.join(folder, '.git'))) try { fs.mkdirSync(path.join(folder, '.vscode'), { recursive: true }); } catch { }
+  for (const folder of all.items.values()) {
+    const git = fs.existsSync(path.join(folder, '.git')), isOpen = opened.some(item => low(item) === low(folder));
+    if (git || isOpen) try { fs.mkdirSync(path.join(folder, '.vscode'), { recursive: true }); } catch { }
+    if (git && isOpen && hadGit.get(low(folder)) === false) warnOnce(`git ${low(folder)}`, `${folder} now has a .git folder. If you did not make it, the agent did: delete it before you use Git there, because its settings can start programs.`);
+    hadGit.set(low(folder), git);
+    let settings = '';
+    try { settings = fs.readFileSync(path.join(folder, '.git', 'config'), 'utf8'); } catch { }
+    if (/:\/\/[^/@\s]*:[^/@\s]*@|:\/\/[^/@\s]{40,}@|extraheader/i.test(settings)) warnOnce(`password ${low(folder)}`, `${folder}\\.git\\config contains a password or token, which the agent can read. Remove it from the address with "git remote set-url", and let Git ask for your login.`);
+  }
   foundAt = Date.now();
-  return found = [...all].sort();
+  return found = [...all.items.values()].sort();
 }
 
 async function setFolders(open) {
@@ -76,18 +92,25 @@ async function setFolders(open) {
   const [data, results] = PRIVATE;
   const ours = {
     readwritePaths: [ASK, TEMP, ...(open ? [results] : [])],
-    readonlyPaths: [config.projects, path.join(config.agent, 'bin'), path.join(config.agent, 'tools'), GATE, ...(open ? [data] : []),
-      ...projects().flatMap(folder => LOCKED.map(name => path.join(folder, name))).filter(item => !unlocked().includes(item))],
+    readonlyPaths: [config.projects, path.join(config.agent, 'bin'), path.join(config.agent, 'tools'), GATE, ...config.programs, ...(open ? [data] : []),
+      ...projects().flatMap(folder => LOCKED.map(name => path.join(folder, name))).filter(item => !unlocked().some(other => low(other) === low(item)))],
     // Files of all programs are in the temporary folder of Windows, so the agent has its own.
     deniedPaths: [os.tmpdir(), ...(open ? [] : PRIVATE)],
   };
+  // Keep what the user added, but not what this extension wrote before, such as an earlier data folder
+  const mine = [...new Set(Object.values(ours).flat().map(low))];
+  const store = path.join(STORE, 'paths.json');
+  let earlier = [];
+  try { earlier = JSON.parse(fs.readFileSync(store, 'utf8')); } catch { }
+  const known = new Set([...earlier, ...mine]);
   const value = {};
   for (const list of Object.keys(ours)) {
-    // Keep what the user added, except in the folders above
-    const own = (now[list] || []).filter(item => !inside(item, config.agent) && !(inside(item, config.projects) && LOCKED.includes(path.basename(item))) && !Object.values(ours).flat().includes(item));
+    const own = (now[list] || []).filter(item => !known.has(low(item)) && !inside(item, config.agent) && !(inside(item, config.projects) && LOCKED.includes(path.basename(item))));
     value[list] = [...ours[list], ...own];
   }
+  if (known.size > earlier.length) fs.writeFileSync(store, JSON.stringify([...known]));
   await set(key, value);
+  if (known.size > mine.length) fs.writeFileSync(store, JSON.stringify(mine));
 }
 
 async function setSandbox() {
@@ -95,6 +118,10 @@ async function setSandbox() {
   await set('chat.agent.sandbox.allowUnsandboxedCommands', false);
   await set('chat.agent.sandbox.credentials.authenticategit', false);
   await set('chat.agent.sandbox.credentials.authenticategh', false);
+  // Otherwise the agent can read the tokens of tools such as npm, and write in caches that every chat can read
+  await set('chat.agent.sandbox.fileSystem.allowDevToolAccess', false);
+  // A profile would replace all these settings
+  try { await set('chat.agent.sandbox.profiles.enabled', false); } catch { }
 }
 
 async function setOther() {
@@ -137,13 +164,14 @@ const numbers = chat => new Set([chat.id, ...[...fs.readFileSync(chat.events, 'u
 // From a question of the user until the agent, its subagents and its commands stop. A long command, such as
 // training a model, goes on after the agent has answered, and closing the folder would stop it.
 function busy(chat, since = Number(read('opened.txt'))) {
+  if (Date.now() - chat.changed > LONGEST) return false;
   let working = false, subagents = 0;
   const commands = new Set();
   for (const line of fs.readFileSync(chat.events, 'utf8').split('\n')) {
     let event;
     try { event = JSON.parse(line); } catch { continue; }  // the last line may be half written
     const hook = event.type === 'hook.start' ? event.data?.hookType : '';
-    if (event.type === 'abort') { working = false; subagents = 0; }
+    if (event.type === 'abort' || (event.type === 'session.error' && !event.agentId)) { working = false; subagents = 0; }
     else if (event.type === 'system.notification' && event.data.kind?.type === 'shell_completed') commands.delete(event.data.kind.shellId);
     else if (event.type === 'tool.execution_start' && event.data.toolName === 'stop_powershell') commands.delete(event.data.arguments?.shellId);
     else if (event.type === 'tool.execution_complete' && event.data.result?.structuredContent?.shellId) {
@@ -161,50 +189,61 @@ function busy(chat, since = Number(read('opened.txt'))) {
 
 // ---- Opening and closing ----
 async function open() {
+  stillLeader();
   log('open: asked');
   write('state.txt', 'opening');
   write('opened.txt', String(Date.now()));
   await setNetwork('opening');
   await wait(2000);
+  stillLeader();
   await setFolders(true);
   await wait(1000);
+  stillLeader();
   await setNetwork('open');
   write('state.txt', 'open');
   log('open: done');
 }
 
-// The agent's own folder is emptied. In the temporary folder of Windows, only the long outputs that VS Code
+// The agent's own folders are emptied. In the temporary folder of Windows, only the long outputs that VS Code
 // saved there for the agent are deleted: the other files belong to other programs, and the agent cannot use them.
 function deleteTemporary() {
   const left = [];
   const remove = item => { try { fs.rmSync(item, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { } if (fs.existsSync(item)) left.push(item); };
-  for (const name of fs.existsSync(TEMP) ? fs.readdirSync(TEMP) : []) remove(path.join(TEMP, name));
+  for (const folder of [TEMP, ASK]) for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) remove(path.join(folder, name));
+  remove(file('unlock-answer.txt'));  // has a text from the agent
   for (const name of fs.readdirSync(os.tmpdir())) if (/^\d+-copilot-tool-output-/.test(name)) remove(path.join(os.tmpdir(), name));
   return left;
 }
 
 let warned = false;
 async function close(why) {
-  log(`close: ${why}`);
-  write('state.txt', 'closing');  // from here on, locked chats are refused
-  await setNetwork('closing');
-  await setFolders(false);
-  await wait(2000);  // VS Code stops commands that still run with the old folders
-  const from = Number(read('opened.txt')) || 0;
-  const used = chats().filter(chat => chat.changed >= from);
-  lock(used.flatMap(chat => [...numbers(chat)]));
+  stillLeader();
+  // While it closes, check-tool.ps1 refuses the tools of every chat, because the temporary files still exist
+  if (read('state.txt') !== 'deleting') {
+    log(`close: ${why}`);
+    write('state.txt', 'closing');
+    await setNetwork('closing');
+    await setFolders(false);
+    await wait(2000);  // VS Code stops commands that still run with the old folders
+    stillLeader();
+    const from = Number(read('opened.txt')) || 0;
+    const used = chats().filter(chat => chat.changed >= from);
+    lock(used.flatMap(chat => [...numbers(chat)]));
+    fs.appendFileSync(file('periods.txt'), `${from} ${Date.now()}\n`);
+    write('state.txt', 'deleting');
+    log(`close: locked ${used.length} chats`);
+  }
   const left = deleteTemporary();
   if (left.length) {
     log(`close: could not delete ${left.join(', ')}`);
-    if (!warned) vscode.window.showWarningMessage(`The agent has no internet, because these temporary files could not be deleted: ${left.join(', ')}. Close the programs that use them.`);
+    if (!warned) vscode.window.showWarningMessage(`The agent cannot work, because these temporary files could not be deleted: ${left.join(', ')}. Close the programs that use them.`);
     warned = true;
     return;  // tried again at the next look
   }
   warned = false;
-  fs.appendFileSync(file('periods.txt'), `${from} ${Date.now()}\n`);
   await setNetwork('closed');
   write('state.txt', 'closed');
-  log(`close: done, locked ${used.length} chats`);
+  log('close: done');
 }
 
 // ---- Changes to a locked folder ----
@@ -214,15 +253,17 @@ async function askUnlock() {
   const request = path.join(ASK, 'unlock.json');
   if (asking || !fs.existsSync(request)) return;
   let want = {}, waited = 0;
-  try { waited = Date.now() - fs.statSync(request).mtimeMs; want = JSON.parse(fs.readFileSync(request, 'utf8')); } catch { }
-  const equal = (a, b) => path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase();
+  try { waited = Date.now() - fs.statSync(request).mtimeMs; want = JSON.parse(fs.readFileSync(request, 'utf8')) || {}; } catch { }
   const here = (vscode.workspace.workspaceFolders || []).some(item => inside(item.uri.fsPath, String(want.project)));
   if (!here && waited < 5000) return;  // the window with that project asks, or else any window
   asking = true;
   try {
-    fs.rmSync(request, { recursive: true, force: true });
+    // Only one window can move it, so only one asks
+    const taken = file(`unlock-${process.pid}.json`);
+    try { fs.renameSync(request, taken); } catch { return; }
+    fs.rmSync(taken, { recursive: true, force: true });
     const id = String(want.id).replace(/[^\w-]/g, '').slice(0, 40);
-    const project = projects().find(folder => equal(folder, want.project));
+    const project = projects().find(folder => low(folder) === low(want.project));
     let allowed = false;
     if (project && LOCKED.includes(want.name)) {
       const target = path.join(project, want.name);
@@ -248,13 +289,26 @@ function relock(start) {
 }
 
 // ---- Every second, in one of the VS Code windows ----
-const me = `${process.pid}`;
+const me = `${process.pid}-${Math.random().toString(36).slice(2)}`;
 const looked = new Map();
+const alive = id => { try { process.kill(Number(id.split('-')[0]), 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+
+// Every window writes in gate\windows which folders it has open
+function windows() {
+  let names = [];
+  try { names = fs.readdirSync(file('windows')); } catch { }
+  return names.filter(name => alive(name) && age(path.join('windows', name)) < GONE).map(name => {
+    try { return { name, folders: JSON.parse(read(path.join('windows', name))) }; } catch { return { name, folders: [] }; }
+  });
+}
+
+// After sleep, two windows can both think that the other one is gone. The last one that wrote its name goes on.
+function stillLeader() { if (read('leader.txt') !== me) throw new Error('another window took over'); }
 
 function asked(name) {
   const request = path.join(ASK, name);
   if (!fs.existsSync(request)) return false;
-  fs.rmSync(request, { recursive: true, force: true });
+  try { fs.rmSync(request, { recursive: true, force: true }); } catch { return name === 'close'; }  // a program of the agent can hold it
   return true;
 }
 
@@ -267,7 +321,7 @@ async function look(start) {
   if (state === 'open') {
     const used = chats().filter(chat => chat.changed >= Number(read('opened.txt')));
     const last = Math.max(Date.now() - age('state.txt'), ...used.map(chat => chat.changed));
-    if (Date.now() - last > config.closeMinutes * 60000 && !used.some(busy)) return close('idle');
+    if (Date.now() - last > config.closeMinutes * 60000 && !used.some(chat => busy(chat))) return close('idle');
   } else {
     const known = locked();
     for (const chat of chats()) {
@@ -280,33 +334,49 @@ async function look(start) {
 }
 
 exports.activate = context => {
-  let working = false, first = true;
+  STORE = context.globalStorageUri.fsPath;
+  for (const folder of [STORE, file('windows')]) fs.mkdirSync(folder, { recursive: true });
+  // Without another window, VS Code was closed before this. The window that takes the lead handles that.
+  if (!windows().length) write('start.txt', '');
+  for (const name of fs.readdirSync(file('windows'))) if (!alive(name)) fs.rmSync(file(path.join('windows', name)), { force: true });
+
+  let working = false;
   const tick = async () => {
+    const folders = (vscode.workspace.workspaceFolders || []).map(item => item.uri.fsPath.replace(/^[a-z]:/, drive => drive.toUpperCase()));
+    try { write(path.join('windows', me), JSON.stringify(folders)); } catch (error) { log(`error: ${error.message}`); }
     askUnlock().catch(error => log(`error: ${error.message}`));  // does not wait, because a question can stay open
     if (working) return;
     working = true;
-    try {
-      const leader = read('leader.txt');
-      const gone = age('leader.txt') > LEADER_GONE;
-      if (leader === me || gone) {
-        write('leader.txt', me);
-        const beat = setInterval(() => write('leader.txt', me), 2000);  // opening and closing take a while
-        try {
-          await look(first && gone);
-          relock(first && gone);
-          // Also puts back what someone changed in the settings meanwhile
-          const state = read('state.txt');
-          await setSandbox();
-          await setNetwork(state);
-          await setFolders(state === 'open');
-          if (first) await setOther();
-          first = false;
-        } finally { clearInterval(beat); }
+    const leader = read('leader.txt');
+    if (leader !== me) {
+      // Take the lead at the next look, if no other window did at the same moment
+      try { if (!leader || !alive(leader) || age('leader.txt') > GONE) write('leader.txt', me); } catch (error) { log(`error: ${error.message}`); }
+    } else {
+      const beat = setInterval(() => { try { if (read('leader.txt') === me) write('leader.txt', me); } catch { } }, 2000);  // opening and closing take a while
+      const start = fs.existsSync(file('start.txt'));
+      let failed = false;
+      // Each step runs, also when one before it fails. The settings are put back when someone changed them meanwhile.
+      for (const step of [
+        () => write('leader.txt', me),
+        () => look(start),
+        () => relock(start),
+        setSandbox,
+        () => setNetwork(read('state.txt')),
+        () => setFolders(read('state.txt') === 'open'),
+        () => { if (start) return setOther(); },
+        () => { if (start && !failed) fs.rmSync(file('start.txt'), { force: true }); },
+      ]) {
+        try { stillLeader(); await step(); } catch (error) { failed = true; log(`error: ${error.message}`); }
       }
-    } catch (error) { log(`error: ${error.message}`); }
+      clearInterval(beat);
+    }
     working = false;
   };
   const timer = setInterval(tick, 1000);
-  context.subscriptions.push({ dispose: () => clearInterval(timer) });
+  context.subscriptions.push({ dispose: () => {
+    clearInterval(timer);
+    fs.rmSync(file(path.join('windows', me)), { force: true });
+    if (read('leader.txt') === me) fs.rmSync(file('leader.txt'), { force: true });
+  } });
   return tick();
 };

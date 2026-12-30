@@ -31,7 +31,7 @@ Read-Settings (Save 'a.env' "$([char]0xFEFF)# note`n`nA = ""C:\my folder""  # co
 Check 'quotes, spaces and notes are removed' ($c.A -eq 'C:\my folder' -and $c.B -eq 'x#y' -and $c.C2 -eq $accent)
 Fails 'an unknown setting stops' 'Unknown setting' { Read-Settings (Save 'b.env' 'CONTXT=1') -Known }
 Fails 'a line without = stops' 'not NAME=value' { Read-Settings (Save 'c.env' 'hello') }
-foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'), @('PROJECTS', 'https://x/etl'), @('CONTEXT', '128K'), @('OUTPUT', '999999'), @('SPEC_TYPE', 'mtp'), @('INTERNET', 'yes'), @('ALLOWED_SITES', 'https://pypi.org'), @('ALLOWED_SITES', ''), @('INTERNET_WITH_DATA', 'on'), @('INTERNET_WITH_DATA', 'limited'), @('ALLOWED_SITES_WITH_DATA', 'https://x.org'), @('CLOSE_MINUTES', 'x'), @('PYTHON_VERSION', '3'), @('LLM_PORT', 'x')) {
+foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'), @('PROJECTS', 'https://x/etl'), @('CONTEXT', '128K'), @('OUTPUT', '999999'), @('SPEC_TYPE', 'mtp'), @('LLM_DIR', "C:\Jos$([char]0xE9)"), @('INTERNET', 'yes'), @('ALLOWED_SITES', 'https://pypi.org'), @('ALLOWED_SITES', ''), @('INTERNET_WITH_DATA', 'on'), @('INTERNET_WITH_DATA', 'limited'), @('ALLOWED_SITES_WITH_DATA', 'https://x.org'), @('CLOSE_MINUTES', 'x'), @('PYTHON_VERSION', '3'), @('LLM_PORT', 'x')) {
   New-Settings; $c[$bad[0]] = $bad[1]
   Fails "wrong $($bad[0]) stops" $bad[0] { Test-Settings }
 }
@@ -98,9 +98,9 @@ New-Settings
 $new = Merge-Models ''
 $list = $new | ConvertFrom-Json | ForEach-Object { $_ }
 Check 'the local model is added' (@($list).Count -eq 1 -and $list.models[0].maxInputTokens -eq 98304 -and $list.models[0].url -eq 'http://127.0.0.1:8080/v1/chat/completions')
-$both = Merge-Models '[{"name":"Mine","vendor":"x","models":[{"id":"a"}]},{"name":"Local","vendor":"old","models":[]}]'
+$both = Merge-Models '[{"name":"Mine","vendor":"x","models":[{"id":"a"}]},{"name":"Local","vendor":"ollama","models":[]},{"name":"Local","vendor":"customendpoint","models":[{"id":"qwen4"},{"id":"own"}]}]'
 $list = $both | ConvertFrom-Json | ForEach-Object { $_ }
-Check 'other models stay' (@($list).Count -eq 2 -and $list[0].name -eq 'Mine' -and $list[0].models[0].id -eq 'a' -and $list[1].vendor -eq 'customendpoint')
+Check 'other models stay' (@($list).Count -eq 3 -and $list[0].name -eq 'Mine' -and $list[0].models[0].id -eq 'a' -and $list[1].vendor -eq 'ollama' -and ($list[2].models.id -join ' ') -eq 'qwen4 own')
 Check 'adding the model twice changes nothing' ((Merge-Models $both) -ceq $both)
 
 # ---- Rules and skills, with a made-up download ----
@@ -126,6 +126,20 @@ $script:changes = 0; $said = Set-Agent 6>&1 | Out-String
 Check "the agent is set up once $(if ($changes) { $said })" ($changes -eq 0)
 $c.SKIP_SKILLS = 'research tdd'; Set-Agent 6>$null
 Check 'a skill that left the kit is removed' (!(Test-Path "$copilot\skills\tdd") -and (Test-Path "$copilot\skills\grilling"))
+$c.SKIP_SKILLS = 'research'; [IO.File]::WriteAllText("$agent\.setup\skills.txt", ((Read-Text "$agent\.setup\skills.txt").Trim() + "`nleft")); Set-Agent 6>$null
+$list = (Read-Text "$agent\.setup\skills.txt") -split "`n"
+Check 'skills that come and go at the same time are both noted' ($list -contains 'tdd' -and $list -notcontains 'left')
+
+# Another AGENT_DIR
+[IO.File]::WriteAllText("$agent\gate\locked.txt", "seen`n")
+$first = $agent; $script:agent = "$tmp\agent2"
+New-Item -ItemType Directory -Force "$agent\.setup" | Out-Null; Copy-Item $download "$agent\.setup" -Recurse -Force
+[IO.File]::WriteAllText("$first\gate\state.txt", 'open')
+Fails 'another AGENT_DIR waits until the data folder is closed' 'is still open' { Set-Agent 6>$null }
+[IO.File]::WriteAllText("$first\gate\state.txt", 'closed')
+Set-Agent 6>$null
+Check 'locked chats stay locked with another AGENT_DIR' ((Read-Text "$agent\gate\locked.txt") -match 'seen')
+$script:agent = $first; Set-Agent 6>$null
 $env:GIT_CONFIG_GLOBAL = $realGit
 
 # ---- The extension ----
@@ -142,7 +156,22 @@ function Ask-Check($tool, $command, $chat = 'new') {
   $call | powershell -NoProfile -ExecutionPolicy Bypass -File "$gate\check-tool.ps1" | ConvertFrom-Json
 }
 Check 'no tools without the sandbox' ((Ask-Check 'view' '').permissionDecisionReason -like '*sandbox is off*')
+$held = [IO.File]::Open("$gate\sandbox-test.txt", 'Open', 'Read', 'None')
+Check 'a file in use does not count as the sandbox' ((Ask-Check 'view' '').permissionDecision -eq 'deny')
+$held.Close()
 (Get-Item "$gate\sandbox-test.txt").IsReadOnly = $true
+$text = "caf$([char]0xE9) $([char]0x20AC) $([char]0x4E2D)"
+$info = New-Object Diagnostics.ProcessStartInfo powershell, "-NoProfile -ExecutionPolicy Bypass -File `"$gate\check-tool.ps1`""
+$info.UseShellExecute = $false; $info.RedirectStandardInput = $true; $info.RedirectStandardOutput = $true; $info.StandardOutputEncoding = $utf8
+$run = [Diagnostics.Process]::Start($info)
+$bytes = $utf8.GetBytes((@{ sessionId = 'new'; toolName = 'powershell'; toolArgs = @{ command = "echo '$text'" } } | ConvertTo-Json -Compress))
+$run.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length); $run.StandardInput.Close()
+Check 'accents and other letters stay in commands' (($run.StandardOutput.ReadToEnd() | ConvertFrom-Json).modifiedArgs.command -like "*'$text'")
+foreach ($name in 'closing', 'deleting') {
+  [IO.File]::WriteAllText("$gate\state.txt", $name)
+  Check "no tools while the state is $name" ((Ask-Check 'view' '').permissionDecision -eq 'deny')
+}
+[IO.File]::WriteAllText("$gate\state.txt", 'closed')
 $answer = Ask-Check 'powershell' 'git status'
 Check 'a command gets the temporary folder of the agent' (!$answer.permissionDecision -and $answer.modifiedArgs.command -like "*'$agent\temp'*git status")
 Check 'another tool is allowed' (!(Ask-Check 'view' '').permissionDecision)
@@ -169,7 +198,7 @@ $script:dry = $true; $script:changes = 0; Set-Tools 6>$null
 Check 'looking changes nothing' ($changes -gt 0 -and !(Test-Path "$agent\bin\data.cmd"))
 [IO.File]::WriteAllText("$agent\tools\installed.txt", "$($c.PYTHON_VERSION) $($c.TOOLS_DATE) $(Get-Packages)")
 $script:dry = $false; Set-Tools 6>$null
-Check 'PATH gets one entry and keeps the rest' ((Get-Item $envKey).GetValue('Path', '', 'DoNotExpandEnvironmentNames') -eq "%USERPROFILE%\bin;C:\tools;$agent\bin")
+Check 'PATH gets one entry and keeps the rest' ((Get-Item $envKey).GetValue('Path', '', 'DoNotExpandEnvironmentNames') -eq "$agent\bin;%USERPROFILE%\bin;C:\tools")
 $script:changes = 0; Set-Tools 6>$null
 Check 'the commands are set up once' ($changes -eq 0)
 [IO.File]::WriteAllText("$gate\state.txt", 'closed')
@@ -179,6 +208,14 @@ cmd /c "$agent\bin\open-data.cmd" | Out-Null
 Check 'open-data does not take opening for open' (Test-Path "$agent\ask\open")
 [IO.File]::WriteAllText("$gate\state.txt", 'open')
 Check 'open-data says when the data is open' ((cmd /c "$agent\bin\open-data.cmd") -like '*is open*')
+# A folder with an accent
+$first = $agent; $script:agent = "$tmp\Jos$([char]0xE9)"
+New-Item -ItemType Directory -Force "$agent\tools\venv\Scripts", "$agent\gate" | Out-Null
+[IO.File]::WriteAllText("$agent\tools\venv\Scripts\python.exe", ''); Copy-Item "$first\tools\installed.txt" "$agent\tools"
+Set-Tools 6>$null; [IO.File]::WriteAllText("$agent\gate\state.txt", 'closed')
+& "$agent\bin\open-data.cmd" | Out-Null
+Check 'the commands work in a folder with an accent' (Test-Path "$agent\ask\open")
+$script:agent = $first
 Remove-Item $envKey
 
 Remove-Item $tmp -Recurse -Force

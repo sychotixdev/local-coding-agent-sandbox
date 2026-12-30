@@ -7,10 +7,11 @@ for (const name of ['agent/gate', 'agent/ask', 'agent/temp', 'agent/data', 'agen
 process.env.COPILOT_HOME = at('copilot');
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = at('windows-temp');
 fs.copyFileSync(path.join(__dirname, '../gate/extension/main.js'), at('extension/main.js'));
-const configure = more => fs.writeFileSync(at('extension/config.json'), JSON.stringify({ agent: at('agent'), projects: at('projects'), internet: 'limited', sites: ['pypi.org'], closeMinutes: 0.05, model: 'm', ...more }));
+const configure = more => fs.writeFileSync(at('extension/config.json'), JSON.stringify({ agent: at('agent'), projects: at('projects'), internet: 'limited', sites: ['pypi.org'], closeMinutes: 0.05, model: 'm', programs: [at('python')], ...more }));
 configure({ internetWithData: 'off', sitesWithData: [] });
 
-const settings = { 'chat.agent.sandbox.fileSystem.userConfiguredPaths': { readonlyPaths: ['D:\\mine'] } };
+const settings = { 'chat.agent.sandbox.fileSystem.userConfiguredPaths': { readonlyPaths: ['D:\\mine', 'C:\\old\\data'], readwritePaths: ['C:\\old\\results'] } };
+fs.mkdirSync(at('store')); fs.writeFileSync(at('store/paths.json'), JSON.stringify(['c:\\old\\data', 'c:\\old\\results']));  // written before AGENT_DIR changed
 const questions = []; let answer;  // what the user is asked, and clicks
 const history = [];  // every moment, with what the agent could do then
 const canRead = () => (settings['chat.agent.sandbox.fileSystem.userConfiguredPaths'].readonlyPaths || []).includes(at('agent/data'));
@@ -26,7 +27,7 @@ const gate = (name, text) => text === undefined ? fs.readFileSync(at('agent/gate
 const event = (type, more = '', time = new Date().toISOString()) => `{"type":"${type}","data":{${more}},"timestamp":"${time}"}\n`;
 const chat = (id, text) => { fs.mkdirSync(at('copilot/session-state', id), { recursive: true }); fs.appendFileSync(at('copilot/session-state', id, 'events.jsonl'), text); };
 const until = async (what, check, ms = 15000) => { const end = Date.now() + ms; while (!check()) { if (Date.now() > end) assert.fail(`did not happen: ${what}`); await new Promise(done => setTimeout(done, 100)); } };
-const context = { subscriptions: [] };
+const context = { subscriptions: [], globalStorageUri: { fsPath: at('store') } };
 const hook = (type, id) => event('hook.start', `"hookType":"${type}","input":{"sessionId":"${id}"}`);
 
 test('the data folder and the internet are never open together', async () => {
@@ -34,6 +35,7 @@ test('the data folder and the internet are never open together', async () => {
   chat('before', event('user.message') + hook('agentStop', 'before'));
   await new Promise(done => setTimeout(done, 50));
   await require(at('extension/main.js')).activate(context);
+  await until('ready', () => settings['chat.defaultConfiguration']);
   const paths = () => settings['chat.agent.sandbox.fileSystem.userConfiguredPaths'];
   assert.equal(settings['chat.agent.sandbox.enabled'], 'on');
   assert.equal(settings['chat.agent.sandbox.network.allowNetwork'], true);
@@ -41,7 +43,9 @@ test('the data folder and the internet are never open together', async () => {
   assert.ok(paths().deniedPaths.includes(at('agent/data')) && paths().deniedPaths.includes(at('agent/results')) && paths().deniedPaths.includes(at('windows-temp')));
   for (const name of ['projects/one/.vscode', 'projects/one/.git', 'projects/client/deep/.git']) assert.ok(paths().readonlyPaths.includes(at(...name.split('/'))), `${name} is locked`);
   assert.ok(fs.existsSync(at('projects/client/deep/.vscode')) && !fs.existsSync(at('projects/one/.vscode')), 'only a Git project gets the folder');
-  assert.ok(paths().readonlyPaths.includes('D:\\mine'), 'folders of the user stay');
+  assert.ok(paths().readonlyPaths.includes('D:\\mine') && paths().readonlyPaths.includes(at('python')), 'folders of the user stay');
+  assert.ok(!JSON.stringify(paths()).includes('old'), 'an earlier data folder is not kept');
+  assert.equal(settings['chat.agent.sandbox.fileSystem.allowDevToolAccess'], false);
 
   assert.equal(settings['chat.defaultConfiguration'].approvals, 'manual');
   assert.deepEqual(settings['chat.tools.urls.autoApprove'], { 'https://pypi.org': true });
@@ -79,7 +83,7 @@ test('the data folder and the internet are never open together', async () => {
   history.length = 0;
 
   chat('data', event('user.message') + hook('subagentStart', 'data') + hook('agentStop', 'sub') + hook('subagentStop', 'data'));
-  fs.writeFileSync(at('agent/temp/customers.csv'), 'x'); fs.mkdirSync(at('agent/temp/deep/er'), { recursive: true });
+  fs.writeFileSync(at('agent/ask/customers.csv'), 'x'); fs.writeFileSync(at('agent/temp/customers.csv'), 'x'); fs.mkdirSync(at('agent/temp/deep/er'), { recursive: true });
   fs.writeFileSync(at('windows-temp/123-copilot-tool-output-9-a.txt'), 'x'); fs.writeFileSync(at('windows-temp/other.tmp'), 'x');
   await new Promise(done => setTimeout(done, 5000));
   assert.equal(gate('state.txt'), 'open', 'does not close while the agent works');
@@ -89,7 +93,7 @@ test('the data folder and the internet are never open together', async () => {
   assert.equal(gate('state.txt'), 'open', 'does not close while a command runs');
   chat('data', event('system.notification', '"kind":{"type":"shell_completed","shellId":"7"}'));
   await until('closed', () => gate('state.txt') === 'closed');
-  assert.deepEqual(fs.readdirSync(at('agent/temp')), []);
+  assert.deepEqual([...fs.readdirSync(at('agent/temp')), ...fs.readdirSync(at('agent/ask'))], []);
   assert.deepEqual(fs.readdirSync(at('windows-temp')), ['other.tmp'], 'files of other programs stay');
   assert.deepEqual(gate('locked.txt').split('\n'), ['data', 'sub'], 'only the chat that was used is locked, with its subagent');
   assert.equal(settings['chat.agent.sandbox.network.allowNetwork'], true);
@@ -101,14 +105,31 @@ test('the data folder and the internet are never open together', async () => {
   await until('the copy is locked', () => gate('locked.txt').includes('copy'));
   assert.ok(!gate('locked.txt').includes('before'));
 
+  // A second opening. A command from the first one that never ended does not keep the folder open, and nor does an error
+  fs.writeFileSync(at('agent/ask/open'), 'open');
+  await until('open again', () => gate('state.txt') === 'open');
+  const early = new Date(Number(gate('opened.txt')) - 60000).toISOString();
+  chat('second', event('user.message') + event('tool.execution_complete', '"result":{"content":"<command with shellId: 9 is still running","structuredContent":{"shellId":"9"}}', early) + event('session.error'));
+  const work = at('agent/temp/work'); fs.mkdirSync(work);
+  const holder = require('child_process').spawn('cmd', ['/c', 'ping -n 60 127.0.0.1 >nul'], { cwd: work });  // Windows cannot delete a folder in use
+  await new Promise(done => setTimeout(done, 500));
+  await until('deleting', () => gate('state.txt') === 'deleting', 20000);
+  chat('later', event('user.message') + hook('agentStop', 'later'));
+  await new Promise(done => setTimeout(done, 5000));
+  assert.ok(gate('state.txt') === 'deleting' && !settings['chat.agent.sandbox.network.allowNetwork'], 'no internet before everything is deleted');
+  require('child_process').execSync(`taskkill /pid ${holder.pid} /t /f`, { stdio: 'ignore' });
+  await until('closed after deleting', () => gate('state.txt') === 'closed');
+  assert.ok(gate('locked.txt').includes('second') && !gate('locked.txt').includes('later'), 'a chat from after the closing is not locked');
+
   // Some sites are allowed with data
   context.subscriptions.splice(0).forEach(item => item.dispose());
   await new Promise(done => setTimeout(done, 1500));
-  fs.rmSync(at('agent/gate/leader.txt'), { force: true });
+  delete settings['chat.defaultConfiguration'];
   configure({ internetWithData: 'limited', sitesWithData: ['docs.python.org'] });
   delete require.cache[require.resolve(at('extension/main.js'))];
   history.length = 0;
   await require(at('extension/main.js')).activate(context);
+  await until('ready again', () => settings['chat.defaultConfiguration']);
   assert.deepEqual(settings['chat.agent.sandbox.network.allowedDomains'], ['pypi.org']);
   fs.writeFileSync(at('agent/ask/open'), 'open');
   await until('open with sites', () => gate('state.txt') === 'open');

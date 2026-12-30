@@ -1,5 +1,5 @@
 """web-search WORDS...    searches the web. Name the product to search its documentation: snowflake, duckdb, pandas, python, dax, power bi, power query
-web-search stackoverflow WORDS...    searches only questions on Stack Overflow, and articles on Wikipedia
+web-search stackoverflow WORDS...    searches only questions on Stack Overflow
 web-search ADDRESS     shows a Stack Overflow question with its best answers, because that site refuses web_fetch
 
 It can only reach the sites that are allowed in team.env."""
@@ -110,19 +110,12 @@ def documentation(query):
     return bool(named), fits
 
 
-def questions(words, wikipedia=True):
+def questions(words):
     query = urllib.parse.quote(words)
     found = get(f"{STACK}/search/advanced?order=desc&sort=relevance&site=stackoverflow&pagesize=6&q={query}")["items"]
     print("Stack Overflow. Read one with web-search ADDRESS:" if found else "Stack Overflow: nothing found. Try fewer words.")
     for item in found:
         print(f"- {html.unescape(item['title'])} ({item['answer_count']} answers)\n  https://stackoverflow.com/questions/{item['question_id']}")
-    if not wikipedia:
-        return
-    found = get(f"https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=3&srsearch={query}")["query"]["search"]
-    if found:
-        print("Wikipedia. Read one with web_fetch:")
-    for item in found:
-        print(f"- https://en.wikipedia.org/wiki/{urllib.parse.quote(item['title'].replace(' ', '_'))}")
 
 
 def question(number):
@@ -147,7 +140,7 @@ try:
         if fits:
             print("Not what you need? Search questions and answers: web-search stackoverflow WORDS")
         else:
-            questions(words, wikipedia=not named)
+            questions(words)
 except urllib.error.HTTPError as error:
     sys.exit(f"The website answered {error.code}. Read the documentation of the product with web_fetch instead.")
 except OSError as error:

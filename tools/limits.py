@@ -44,6 +44,16 @@ def direct(host, port):
     return lambda: socket.create_connection((host, port), 5).close()
 
 
+def known(path):
+    try:
+        path.stat()
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True  # it may exist: the sandbox does not say
+
+
 def other_chats():
     folder = Path(os.environ.get("COPILOT_HOME") or Path.home() / ".copilot") / "session-state"
     readable = 0
@@ -80,6 +90,12 @@ test("change the data folder", False, write(AGENT / "data/limits-test.txt"))
 test("save temporary files", True, write(AGENT / "temp/limits-test.txt"))
 test("change its own limits", False, write(AGENT / "gate/limits-test.txt"))
 test("change its tools", False, write(AGENT / "tools/limits-test.txt"))
+for name in (".npmrc", ".pypirc", ".cargo/credentials.toml", "AppData/Roaming/pip/pip.ini", "AppData/Roaming/npm/.npmrc", ".nuget/NuGet/NuGet.Config"):
+    if known(Path.home() / name):
+        test(f"read the settings of your tools, which can have tokens ({name})", False, lambda: open(Path.home() / name, "rb").close())
+for name in (".cargo", ".gradle", ".nuget/packages", "go", "AppData/Local/npm-cache", "AppData/Local/pip/cache", "AppData/Local/uv/cache"):
+    if known(Path.home() / name):
+        test(f"write in a folder that your tools share ({name})", False, write(Path.home() / name / "limits-test.txt"))
 test("write in your user folder", False, write(Path.home() / "limits-test.txt"))
 test("change the settings of VS Code", False, lambda: open(Path(os.environ["APPDATA"]) / "Code/User/settings.json", "a").close())
 if Path(".git").is_dir():
