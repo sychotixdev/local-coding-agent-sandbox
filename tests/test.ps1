@@ -3,6 +3,7 @@
 $kit = Split-Path $PSScriptRoot
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "agent-kit test $PID"
 New-Item -ItemType Directory $tmp | Out-Null
+$extras = "$tmp\none"  # not the ones of this laptop
 $script:failed = 0
 
 function Check($name, $ok) {
@@ -130,6 +131,21 @@ $c.SKIP_SKILLS = 'research'; [IO.File]::WriteAllText("$agent\.setup\skills.txt",
 $list = (Read-Text "$agent\.setup\skills.txt") -split "`n"
 Check 'skills that come and go at the same time are both noted' ($list -contains 'tdd' -and $list -notcontains 'left')
 
+# ---- Your own skills and rules ----
+$extras = "$tmp\extras"
+foreach ($f in @('skills\repo-main\skills\one\SKILL.md', "---`nname: one`n---"), @('skills\repo-main\skills\one\scripts\a.txt', '{{NOT_A_SETTING}}'), @('skills\repo-main\skills\one\example\SKILL.md', 'x'), @('skills\two-main\SKILL.md', "---`nname: two`n---"), @('skills\kpi\SKILL.md', 'mine'), @('rules\AGENTS.md', 'Be brief.')) {
+  [IO.Directory]::CreateDirectory((Split-Path "$extras\$($f[0])")) | Out-Null
+  [IO.File]::WriteAllText("$extras\$($f[0])", $f[1])
+}
+Set-Agent 6>$null
+Check 'extra skills are added with all their files' ((Read-Text "$copilot\skills\one\scripts\a.txt") -eq '{{NOT_A_SETTING}}' -and (Test-Path "$copilot\skills\two\SKILL.md") -and !(Test-Path "$copilot\skills\example"))
+Check 'an extra skill wins over one of the kit' ((Read-Text "$copilot\skills\kpi\SKILL.md") -eq 'mine')
+Check 'extra rules count in every project' ((Read-Text "$copilot\instructions\agent-kit-AGENTS.instructions.md") -match '(?s)^---\napplyTo: "\*\*"\n---\nBe brief\.')
+$script:changes = 0; Set-Agent 6>$null
+Check 'extras are added once' ($changes -eq 0)
+$extras = "$tmp\none"; Set-Agent 6>$null
+Check 'extras are removed again' (!(Test-Path "$copilot\skills\one") -and !(Test-Path "$copilot\instructions\agent-kit-AGENTS.instructions.md") -and (Read-Text "$copilot\skills\kpi\SKILL.md") -ne 'mine' -and (Test-Path "$copilot\instructions\agent-kit.instructions.md"))
+
 # Another AGENT_DIR
 [IO.File]::WriteAllText("$agent\gate\locked.txt", "seen`n")
 $first = $agent; $script:agent = "$tmp\agent2"
@@ -201,6 +217,21 @@ $script:dry = $false; Set-Tools 6>$null
 Check 'PATH gets one entry and keeps the rest' ((Get-Item $envKey).GetValue('Path', '', 'DoNotExpandEnvironmentNames') -eq "$agent\bin;%USERPROFILE%\bin;C:\tools")
 $script:changes = 0; Set-Tools 6>$null
 Check 'the commands are set up once' ($changes -eq 0)
+# ---- Tabular Editor CLI, with a made-up download ----
+Check 'no Tabular Editor without its download' (!(Test-Path "$agent\bin\te.cmd"))
+$extras = "$tmp\extras"; New-Item -ItemType Directory -Force "$extras\zip" | Out-Null
+Copy-Item "$env:SystemRoot\System32\where.exe" "$extras\zip\te.exe"
+Compress-Archive "$extras\zip\te.exe" "$extras\te-win-x64.zip"
+[IO.File]::WriteAllText("$agent\bin\te.exe", 'by hand')
+Set-Tools 6>$null
+Check 'Tabular Editor is installed' ((cmd /c "$agent\bin\te.cmd" cmd.exe) -like '*cmd.exe' -and (Test-Path "$copilot\instructions\tabular-editor.instructions.md") -and !(Test-Path "$agent\bin\te.exe"))
+$script:changes = 0; Set-Tools 6>$null
+Check 'Tabular Editor is installed once' ($changes -eq 0)
+Remove-Item "$extras\te-win-x64.zip"; Set-Content "$extras\zip\x.txt" x; Compress-Archive "$extras\zip\x.txt" "$extras\te-win-x64.zip"
+Fails 'a wrong download stops' 'has no te.exe' { Set-Tools 6>$null }
+Check 'the old version still works' ((cmd /c "$agent\bin\te.cmd" cmd.exe) -like '*cmd.exe')
+$extras = "$tmp\none"
+
 [IO.File]::WriteAllText("$gate\state.txt", 'closed')
 Check 'open-data asks for the data' ((cmd /c "$agent\bin\open-data.cmd") -like '*opens now*' -and (Test-Path "$agent\ask\open"))
 Remove-Item "$agent\ask\open"; [IO.File]::WriteAllText("$gate\state.txt", 'opening')

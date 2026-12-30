@@ -1,5 +1,5 @@
 """check: tests the project in this folder. Python with ruff, pyright and pytest, changed SQL files
-with sql-check, and says which Power BI models it did not check."""
+with sql-check, and changed Power BI models with Tabular Editor CLI, if that is installed."""
 import shutil, subprocess, sys
 from pathlib import Path
 
@@ -40,9 +40,16 @@ if any(name.endswith(".py") for name in git("ls-files", "-z") + new):
 if sql := [name for name in changed if name.lower().endswith(".sql")]:
     nothing = False
     run("sql-check", sys.executable, str(TOOLS / "sql-check.py"), *sql)
+te = shutil.which("te")
+te_works = te and not subprocess.run([te, "--version"], capture_output=True).returncode
 for model in sorted({part for name in changed for part in Path(name).parents if part.name.endswith(".SemanticModel")}):
     nothing = False
-    print(f"NOT CHECKED: {model}. DAX and Power BI models cannot be checked here. Tell the user.")
+    if te_works:
+        run(f"te validate {model}", te, "validate", "-m", str(model))
+        run(f"te bpa run {model}", te, "bpa", "run", "-m", str(model))
+    else:
+        why = "Tabular Editor CLI does not work" if te else "Tabular Editor CLI is not installed. It is optional: see the README of the kit"
+        print(f"NOT CHECKED: {model}. {why}. Tell the user.")
 if nothing:
     print("Nothing to check: no Python, changed SQL or changed Power BI model here.")
 sys.exit(bad)

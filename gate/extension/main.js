@@ -77,6 +77,8 @@ function projects() {
     let items = [];
     try { items = fs.readdirSync(folder, { withFileTypes: true }); } catch { }
     if (depth === 1 || items.some(item => item.name === '.git')) all.add(folder);
+    // The copy of the data that Power BI Desktop keeps in a project
+    for (const item of items) if (/\.SemanticModel$/i.test(item.name) && fs.existsSync(path.join(folder, item.name, '.pbi', 'cache.abf'))) warnOnce(`cache ${low(path.join(folder, item.name))}`, `${path.join(folder, item.name, '.pbi', 'cache.abf')} holds the data of the report, and the agent can read it while it has internet. Delete it before you use the agent. Power BI Desktop can make it again when you save.`);
     if (depth < 3) for (const item of items) if (item.isDirectory() && !item.name.startsWith('.') && item.name !== 'node_modules') search(path.join(folder, item.name), depth + 1);
   };
   search(config.projects, 0);

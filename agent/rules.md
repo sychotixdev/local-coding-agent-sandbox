@@ -9,7 +9,7 @@ applyTo: "**"
 - Temporary files go in {{AGENT_DIR}}\temp. When a command prints a lot, send its output to a file there and read the part that you need.
 
 # Commands
-- `check`: tests the project: Python and changed SQL files. Run it in the project folder before you finish a change. Fix what your change broke, and only mention older errors.
+- `check`: tests the project: Python, changed SQL files and changed Power BI models. Run it in the project folder before you finish a change. Fix what your change broke, and only mention older errors.
 - `sql-check FILE...`: finds syntax mistakes, and names that are not in {{PROJECTS}}\snowflake-schema\columns.csv.
 - `data-check FILE...`: finds double rows, missing days and joins that repeat rows. Run it once on all data files together before you calculate. Say in your answer what you did about each hint that matters.
 - `limits`: tests the sandbox. Run it when the user asks for limits, and show its list.

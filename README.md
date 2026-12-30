@@ -36,12 +36,14 @@ You do not need a GitHub account or a Copilot plan. **Stay signed out of GitHub 
 ## Use it
 
 1. Clone the branch `vscode` of this repository, outside the folder with your projects, so that the agent cannot read or change its own setup. If you download it as a ZIP instead, open the ZIP's Properties and select **Unblock** before you extract it. Windows blocks the script otherwise.
-2. Double-click `setup.cmd`. It opens `.env` in Notepad. Check the three folders, save it, and press Enter in the setup window.
-3. Setup lists what it would change and waits for your `y`. It changes your VS Code settings, and makes a backup first.
-4. In NVIDIA Control Panel, set **CUDA - Sysmem Fallback Policy** to **Prefer No Sysmem Fallback**. The script cannot do this.
-5. Close all VS Code windows and open VS Code again.
-6. Type `start-llm` in a new terminal. This starts the model, in a window that you can minimize.
-7. Open a project in VS Code, open the chat (`Ctrl+Alt+I`), and ask: **run the command limits and show me the result**. This tests from inside the sandbox whether the limits work on your laptop. **Do not use real data if a line says FAIL.** Do this again after an update of VS Code or Windows.
+2. Optional: put your own skills, rules and Tabular Editor in `extras`, see [Add skills, rules and Tabular Editor](#add-skills-rules-and-tabular-editor). You can also do this later.
+3. Double-click `setup.cmd`. It opens `.env` in Notepad. Check the three folders, save it, and press Enter in the setup window.
+4. Setup lists what it would change and waits for your `y`. It changes your VS Code settings, and makes a backup first.
+5. In NVIDIA Control Panel, set **CUDA - Sysmem Fallback Policy** to **Prefer No Sysmem Fallback**. The script cannot do this.
+6. Close all VS Code windows and open VS Code again.
+7. Type `start-llm` in a new terminal. This starts the model, in a window that you can minimize.
+8. Open a project in VS Code, not the whole `PROJECTS` folder, because that is read-only for the agent. Open the chat (`Ctrl+Alt+I`). Choose **Copilot** below the chat box, not **Local**: the kit does not protect that agent. Choose the model **Qwen4 local** in the chat box.
+9. Ask: **use your powershell tool to run limits.cmd and show me the whole output**. This tests from inside the sandbox whether the limits work on your laptop. **Do not use real data if a line says FAIL.** Do this again after an update of VS Code or Windows.
 
 ## Make your own internal version
 
@@ -83,7 +85,7 @@ git merge FETCH_HEAD
 - **Web pages:** the agent opens pages of the sites in `ALLOWED_SITES` without asking. VS Code asks about other sites, but the sandbox blocks them even when you allow it. Add a site to `ALLOWED_SITES` instead. While the data folder is open, `INTERNET_WITH_DATA` counts.
 - **Folders with settings:** `.git`, `.vscode`, `.idea`, `.husky`, `.githooks`, `.venv` and `venv`, and the folder in Git's `core.hooksPath`, can start programs outside the sandbox, so they are read-only for the agent. It can still use the packages in `.venv`. You can change them as usual. When a task needs a change there, a window asks you. If you allow it, only that folder is unlocked, until the agent is done. VS Code may then also ask about each file.
 - Skills start by themselves when they fit, or type `/` and the name, such as `/code-review`. Two of Matt Pocock's skills are left out (`SKIP_SKILLS` in `team.env`). Subagents work, but share one model, so they do not save time.
-- Your own rules (`NAME.instructions.md`) and skills go in `.copilot\instructions` and `.copilot\skills` in your user folder. Setup leaves them alone.
+- To add your own skills and rules, see [Add skills, rules and Tabular Editor](#add-skills-rules-and-tabular-editor).
 
 ## Work with data
 
@@ -131,6 +133,20 @@ With one file that says how each KPI is calculated, the agent does not have to g
 
 Start with the 5 to 10 KPIs that you use most. Run `/kpi` again when measures change: checked KPIs stay as they are.
 
+## Add skills, rules and Tabular Editor
+
+**For all your projects:** put the files in the folder `extras` of the kit, run `setup.cmd`, and start a new chat.
+
+- **Skills:** put each skill, a folder with a `SKILL.md`, in `extras\skills`. You can also extract a whole download there, such as a ZIP from GitHub, but delete the skills you do not want. Yours win over a skill of the kit with the same name. Matt Pocock's engineering and productivity skills are already installed, except the ones in `SKIP_SKILLS` in `team.env`.
+- **Rules:** put `.md` files in `extras\rules`, such as an `AGENTS.md` that counts everywhere. The agent reads them in every chat, so keep them short.
+- **Tabular Editor CLI:** with it, the agent can check its own DAX: errors, missing columns and measures, and best practices. It cannot tell whether a number is right. Sign in at https://tabulareditor.com/download-tabular-editor-cli, download `te-win-x64.zip` and put it in `extras`, without extracting it. Do the same for a new version: the preview stops working on a date that its website gives. Save reports as a Power BI project (`.pbip`) with the model in TMDL format, and delete `cache.abf` in the `.pbi` folder of the model, because it holds data. Data gate warns you when it finds one.
+
+**For one project:** put an `AGENTS.md` in the top folder of the project, and skills in `.github\skills\NAME\SKILL.md`. Everyone who clones the project gets them.
+
+To share `extras` with the team, commit it in your [internal version](#make-your-own-internal-version). Git ignores the ZIP of Tabular Editor: read its license terms first, then add it with `git add -f`, and never push it to a public repository.
+
+**Read a skill or `AGENTS.md` from the internet before you use it.** It tells the agent what to do, and a skill can contain scripts. The limits of the sandbox still count.
+
 ## Change something for the team
 
 This is for your internal version.
@@ -142,7 +158,8 @@ This is for your internal version.
 | Other model settings | `llm/presets.ini` |
 | Which files are downloaded | `downloads.csv` |
 | Rules for the agent | `agent/rules.md`. Every chat reads it, so keep it short |
-| Skills | `agent/skills/<name>/SKILL.md`, which the agent reads only when it needs it |
+| Skills of the kit | `agent/skills/<name>/SKILL.md`, which the agent reads only when it needs it |
+| Extra skills and rules | [`extras`](#add-skills-rules-and-tabular-editor) |
 | Tools of VS Code that the agent may use | `gate/tools.txt`. Some work outside the sandbox or can read other chats, so test before you add one |
 
 Run `tests/test.ps1` and `node --test tests/gate.test.js tests/windows.test.js`, test the change on your own laptop, then push it. For Azure DevOps, `azure-pipelines.yml` runs both for every push once you create a pipeline for it.
@@ -168,7 +185,7 @@ Run `tests/test.ps1` and `node --test tests/gate.test.js tests/windows.test.js`,
 1. Copy what you want to keep from your `AGENT_DIR`. Close the model.
 2. **Do not use the agent in VS Code with customer data after this:** the limits are gone. Uninstall the extension **Data gate** in VS Code.
 3. In the VS Code settings, remove what starts with `chat.agent.sandbox`, and the three settings with `customendpoint/Local/qwen4`. Or put back the backup, `settings.json.bak-DATE` in `%APPDATA%\Code\User`. Remove **Local** from `chatLanguageModels.json` there.
-4. In `.copilot` in your user folder, delete `hooks\agent-kit.json`, `instructions\agent-kit.instructions.md` and the skills in `AGENT_DIR\.setup\skills.txt`.
+4. In `.copilot` in your user folder, delete `hooks\agent-kit.json`, `instructions\agent-kit*.instructions.md`, `instructions\tabular-editor.instructions.md` and the skills in `AGENT_DIR\.setup\skills.txt`.
 5. Remove `AGENT_DIR\bin` from your user PATH (search Windows for "environment variables").
 6. Delete the folders `AGENT_DIR` and `LLM_DIR`. Look first whether they hold anything of your own.
 

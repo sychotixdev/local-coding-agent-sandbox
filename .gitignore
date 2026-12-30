@@ -1,2 +1,4 @@
 # Settings of one laptop
 .env
+# Tabular Editor CLI has its own license, so it is not shared by accident
+extras/te-win-*.zip

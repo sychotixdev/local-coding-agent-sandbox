@@ -4,6 +4,7 @@ param([switch]$LoadOnly)  # only load the functions, for tests\test.ps1
 $ErrorActionPreference = 'Stop'
 trap { Write-Host "`nStopped: $_" -ForegroundColor Red; exit 1 }
 $kit = $PSScriptRoot
+$extras = "$kit\extras"  # skills, rules and downloads that you add yourself
 $envKey = 'HKCU:\Environment'
 $utf8 = New-Object Text.UTF8Encoding $false
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -340,6 +341,7 @@ echo Go on with your next command. It waits until the folder is open. If the fol
   foreach ($name in 'check', 'sql-check', 'data-check', 'web-search', 'limits', 'unlock-folder') { $commands[$name] = "$run ""%~dp0..\tools\$name.py"" %*" }
   foreach ($name in $commands.Keys) { Update-File "$agent\bin\$name.cmd" ($commands[$name] -replace '\r', '') }
 
+  Set-TabularEditor
   Test-Clones
 
   # Read without filling in names such as %USERPROFILE%, so that they stay as they are.
@@ -350,6 +352,35 @@ echo Go on with your next command. It waits until the folder is open. If the fol
       Set-ItemProperty $envKey Path ("$agent\bin;$path".TrimEnd(';')) -Type ExpandString
       [Environment]::SetEnvironmentVariable('AGENT_KIT_REFRESH', $null, 'User')  # tells Windows that PATH changed
     }
+  }
+}
+
+# Tabular Editor CLI is optional. Its download needs an account, so you put the ZIP in extras yourself.
+function Set-TabularEditor {
+  $te = "$agent\tools\te"
+  $zip = Get-ChildItem "$extras\te-win-*.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+  if ($zip) {
+    $hash = (Get-FileHash $zip.FullName).Hash
+    if ((Read-Text "$te\installed.txt").Trim() -ne $hash) {
+      Change "Install Tabular Editor CLI from $($zip.Name)" {
+        $new = "$agent\.setup\te"
+        if (Test-Path $new) { Remove-Item $new -Recurse -Force }
+        Expand-Archive $zip.FullName $new
+        $exe = Get-ChildItem $new -Recurse -File -Filter te.exe | Select-Object -First 1
+        if (!$exe) { throw "$($zip.Name) has no te.exe. Download the Windows version of Tabular Editor CLI again." }
+        if (Test-Path $te) { Remove-Item $te -Recurse -Force }
+        Copy-Item $exe.DirectoryName $te -Recurse
+        Remove-Item $new -Recurse -Force
+        [IO.File]::WriteAllText("$te\installed.txt", $hash, $utf8)
+      }
+    }
+    # Windows would start this one instead of te.cmd
+    if (Test-Path "$agent\bin\te.exe") { Change "Rename the te.exe that you put in $agent\bin to te.exe.old" { Move-Item "$agent\bin\te.exe" "$agent\bin\te.exe.old" -Force } }
+  }
+  if ($zip -or (Test-Path "$te\te.exe")) {
+    Update-File "$te\config.json" '{ "disableTelemetry": true, "hidePreviewNotice": true }'
+    Update-File "$agent\bin\te.cmd" "@echo off`nset ""TE_CONFIG=%~dp0..\tools\te\config.json""`n""%~dp0..\tools\te\te.exe"" %*"
+    Update-File "$copilot\instructions\tabular-editor.instructions.md" (Read-Template "$kit\agent\tabular-editor.md")
   }
 }
 
@@ -379,10 +410,42 @@ function Get-Files($folder) {
   if (Test-Path $folder) { Get-ChildItem $folder -Recurse -File | ForEach-Object { $_.FullName.Substring($folder.Length) + (Get-FileHash $_.FullName).Hash } }
 }
 
+# Finds the skills in extras\skills, also inside a download with many skills. A skill is a folder with SKILL.md.
+function Get-ExtraSkills {
+  $found = [ordered]@{}
+  $root = "$extras\skills"
+  if (!(Test-Path $root)) { return $found }
+  $folders = @(Get-ChildItem $root -Recurse -File -Filter SKILL.md | ForEach-Object { $_.DirectoryName } | Where-Object { $_ -ne $root } | Sort-Object)
+  foreach ($folder in $folders) {
+    if ($folders | Where-Object { $folder -like "$([WildcardPattern]::Escape($_))\*" }) { continue }  # an example inside another skill
+    # VS Code wants the folder to have the name that is in the file
+    $name = if ((Read-Text "$folder\SKILL.md") -match '(?m)^name:\s*["'']?([\w-]+)["'']?\s*$') { $matches[1] } else { Split-Path $folder -Leaf }
+    if ($found.Contains($name)) { $script:notes += "extras\skills has the skill $name twice. Setup uses $($found[$name])."; continue }
+    $found[$name] = $folder
+  }
+  $found
+}
+
+# Rules in extras\rules count in every chat, like the rules of the kit.
+function Set-ExtraRules {
+  $wanted = @()
+  foreach ($f in Get-ChildItem "$extras\rules" -File -Filter *.md -ErrorAction SilentlyContinue) {
+    $name = "agent-kit-$($f.BaseName -replace '\.instructions$', '').instructions.md"
+    $text = Read-Text $f.FullName
+    if ($text -notmatch '^---\n') { $text = "---`napplyTo: ""**""`n---`n$text" }
+    Update-File "$copilot\instructions\$name" $text
+    $wanted += $name
+  }
+  foreach ($f in Get-ChildItem "$copilot\instructions" -File -Filter agent-kit-*.instructions.md -ErrorAction SilentlyContinue) {
+    if ($wanted -notcontains $f.Name) { Change "Remove the rules $($f.Name), which are no longer in extras" { Remove-Item $f.FullName } }
+  }
+}
+
 # The rules, skills, check and model that VS Code's agent uses. They are in your user folder, so they count in every project.
 function Set-Agent {
   Step 'Rules, skills and model of the agent'
   Update-File "$copilot\instructions\agent-kit.instructions.md" (Read-Template "$kit\agent\rules.md")
+  Set-ExtraRules
 
   $download = "$agent\.setup\mattpocock-skills"
   # A tag can be moved, so the commit is what counts.
@@ -400,8 +463,9 @@ function Set-Agent {
   # Fill in the folders in the kit's own skills
   $ready = "$agent\.setup\skills"
   if (Test-Path $ready) { Remove-Item $ready -Recurse -Force }
-  $wanted = [ordered]@{}
+  $wanted = Get-ExtraSkills  # first, so that yours win over a skill of the kit with the same name
   foreach ($folder in Get-ChildItem "$kit\agent\skills" -Directory) {
+    if ($wanted.Contains($folder.Name)) { continue }
     New-Item -ItemType Directory -Force "$ready\$($folder.Name)" | Out-Null
     foreach ($f in Get-ChildItem $folder.FullName -File) { [IO.File]::WriteAllText("$ready\$($folder.Name)\$($f.Name)", (Read-Template $f.FullName), $utf8) }
     $wanted[$folder.Name] = "$ready\$($folder.Name)"
