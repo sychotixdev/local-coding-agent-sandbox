@@ -7,7 +7,8 @@ for (const name of ['agent/gate', 'agent/ask', 'agent/temp', 'agent/data', 'agen
 process.env.COPILOT_HOME = at('copilot');
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = at('windows-temp');
 fs.copyFileSync(path.join(__dirname, '../gate/extension/main.js'), at('extension/main.js'));
-fs.writeFileSync(at('extension/config.json'), JSON.stringify({ agent: at('agent'), projects: at('projects'), internet: 'limited', sites: ['pypi.org'], closeMinutes: 0.05, model: 'm' }));
+const configure = more => fs.writeFileSync(at('extension/config.json'), JSON.stringify({ agent: at('agent'), projects: at('projects'), internet: 'limited', sites: ['pypi.org'], closeMinutes: 0.05, model: 'm', ...more }));
+configure({ internetWithData: 'off', sitesWithData: [] });
 
 const settings = { 'chat.agent.sandbox.fileSystem.userConfiguredPaths': { readonlyPaths: ['D:\\mine'] } };
 const questions = []; let answer;  // what the user is asked, and clicks
@@ -16,7 +17,7 @@ const canRead = () => (settings['chat.agent.sandbox.fileSystem.userConfiguredPat
 const vscode = {
   ConfigurationTarget: { Global: 1 },
   window: { showWarningMessage: async (text, options, button) => { if (!button) return void history.push({ warning: text }); questions.push(`${text} ${options.detail}`); return answer; } },
-  workspace: { getConfiguration: () => ({ inspect: key => ({ globalValue: settings[key] }), update: async (key, value) => { if (key.startsWith('python.')) throw new Error('not a registered configuration'); settings[key] = value; history.push({ internet: settings['chat.agent.sandbox.network.allowNetwork'], data: canRead() }); } }) },
+  workspace: { getConfiguration: () => ({ inspect: key => ({ globalValue: settings[key] }), update: async (key, value) => { if (key.startsWith('python.')) throw new Error('not a registered configuration'); settings[key] = value; history.push({ internet: settings['chat.agent.sandbox.network.allowNetwork'], data: canRead(), sites: settings['chat.agent.sandbox.network.allowedDomains'] }); } }) },
 };
 const load = Module._load;
 Module._load = (name, ...rest) => name === 'vscode' ? vscode : load(name, ...rest);
@@ -99,6 +100,24 @@ test('the data folder and the internet are never open together', async () => {
   chat('copy', fs.readFileSync(at('copilot/session-state/data/events.jsonl'), 'utf8'));
   await until('the copy is locked', () => gate('locked.txt').includes('copy'));
   assert.ok(!gate('locked.txt').includes('before'));
+
+  // Some sites are allowed with data
+  context.subscriptions.splice(0).forEach(item => item.dispose());
+  await new Promise(done => setTimeout(done, 1500));
+  fs.rmSync(at('agent/gate/leader.txt'), { force: true });
+  configure({ internetWithData: 'limited', sitesWithData: ['docs.python.org'] });
+  delete require.cache[require.resolve(at('extension/main.js'))];
+  history.length = 0;
+  await require(at('extension/main.js')).activate(context);
+  assert.deepEqual(settings['chat.agent.sandbox.network.allowedDomains'], ['pypi.org']);
+  fs.writeFileSync(at('agent/ask/open'), 'open');
+  await until('open with sites', () => gate('state.txt') === 'open');
+  assert.ok(canRead() && settings['chat.agent.sandbox.network.allowNetwork']);
+  assert.deepEqual(settings['chat.agent.sandbox.network.allowedDomains'], ['docs.python.org']);
+  await until('closed again', () => gate('state.txt') === 'closed');
+  assert.ok(!canRead() && settings['chat.agent.sandbox.network.allowNetwork']);
+  assert.deepEqual(settings['chat.agent.sandbox.network.allowedDomains'], ['pypi.org']);
+  assert.ok(!history.some(moment => moment.internet && moment.data && String(moment.sites) !== 'docs.python.org'), 'the other sites are never open with the data');
 });
 
 test.after(() => context.subscriptions.forEach(item => item.dispose()));

@@ -1,7 +1,7 @@
 {
   "name": "data-gate",
   "displayName": "Data gate for the local agent",
-  "description": "Turns off the agent's internet before it can read the customer data folder, and turns it on again after the folder is closed.",
+  "description": "Turns off or limits the agent's internet before it can read the customer data folder, and gives it back after the folder is closed.",
   "publisher": "local-agent-kit",
   "version": "1.0.0",
   "license": "MIT",

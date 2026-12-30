@@ -1,8 +1,8 @@
 // Opens and closes the customer data folder for the agent. It runs in VS Code, outside the agent's sandbox.
 //
-// The rule: the agent has internet, or it can read the data, but never both.
-//   Opening: internet off, then the folder open. The agent asks for it with open-data.
-//   Closing: folder closed, chats that were used meanwhile locked, temporary files deleted, then internet on.
+// The rule: the internet of a chat without data (INTERNET in team.env) and the data folder are never open together.
+//   Opening: internet off, then the folder open, then the internet of INTERNET_WITH_DATA, which is normally off. The agent asks for it with open-data.
+//   Closing: folder closed, chats that were used meanwhile locked, temporary files deleted, then INTERNET again.
 //            This happens when the agent was idle for a while, when VS Code starts, or with close-data.
 // While a chat is locked, check-tool.ps1 refuses its tools until the folder is open again.
 //
@@ -38,12 +38,16 @@ async function set(key, value) {
   await vscode.workspace.getConfiguration().update(key, value, vscode.ConfigurationTarget.Global);
 }
 
-async function setNetwork(on) {
-  const limited = config.internet === 'limited';
-  await set('chat.agent.sandbox.network.allowedDomains', limited ? config.sites : []);
+// The internet that belongs to the state of the data folder. While it opens or closes, there is none.
+async function setNetwork(state) {
+  const [internet, sites] = { closed: [config.internet, config.sites], open: [config.internetWithData, config.sitesWithData] }[state] || ['off'];
+  const limited = internet === 'limited' && sites.length > 0;  // an empty list would allow every site
+  const on = limited || (internet === 'on' && state === 'closed');
+  if (!on) await set('chat.agent.sandbox.network.allowNetwork', false);  // before the list changes
+  await set('chat.agent.sandbox.network.allowedDomains', limited ? sites : []);
   // A list of sites only works together with this one on Windows. The list still keeps the local network closed.
-  await set('chat.agent.sandbox.network.allowLocalNetwork', on && limited);
-  await set('chat.agent.sandbox.network.allowNetwork', on && config.internet !== 'off');
+  await set('chat.agent.sandbox.network.allowLocalNetwork', limited);
+  await set('chat.agent.sandbox.network.allowNetwork', on);
 }
 
 // These can start programs on Windows, outside the sandbox, so the agent may read but not change them.
@@ -96,9 +100,10 @@ async function setSandbox() {
 async function setOther() {
   const inspect = key => vscode.workspace.getConfiguration().inspect(key)?.globalValue || {};
   await set('chat.defaultConfiguration', { ...inspect('chat.defaultConfiguration'), approvals: 'manual' });
-  if (config.internet === 'limited') {
-    // The sandbox already limits the internet to these sites, so do not ask about them again.
-    const sites = Object.fromEntries(config.sites.map(site => [`https://${site}`, true]));
+  // The sandbox already limits the internet to these sites, so do not ask about them again.
+  const listed = [...config.internet === 'limited' ? config.sites : [], ...config.internetWithData === 'limited' ? config.sitesWithData : []];
+  if (listed.length) {
+    const sites = Object.fromEntries(listed.map(site => [`https://${site}`, true]));
     await set('chat.tools.urls.autoApprove', { ...inspect('chat.tools.urls.autoApprove'), ...sites });
   }
   await set('chat.agentHost.byokModels.enabled', true);
@@ -159,10 +164,11 @@ async function open() {
   log('open: asked');
   write('state.txt', 'opening');
   write('opened.txt', String(Date.now()));
-  await setNetwork(false);
+  await setNetwork('opening');
   await wait(2000);
   await setFolders(true);
   await wait(1000);
+  await setNetwork('open');
   write('state.txt', 'open');
   log('open: done');
 }
@@ -181,7 +187,7 @@ let warned = false;
 async function close(why) {
   log(`close: ${why}`);
   write('state.txt', 'closing');  // from here on, locked chats are refused
-  await setNetwork(false);
+  await setNetwork('closing');
   await setFolders(false);
   await wait(2000);  // VS Code stops commands that still run with the old folders
   const from = Number(read('opened.txt')) || 0;
@@ -196,7 +202,7 @@ async function close(why) {
   }
   warned = false;
   fs.appendFileSync(file('periods.txt'), `${from} ${Date.now()}\n`);
-  await setNetwork(true);
+  await setNetwork('closed');
   write('state.txt', 'closed');
   log(`close: done, locked ${used.length} chats`);
 }
@@ -291,7 +297,7 @@ exports.activate = context => {
           // Also puts back what someone changed in the settings meanwhile
           const state = read('state.txt');
           await setSandbox();
-          await setNetwork(state === 'closed');
+          await setNetwork(state);
           await setFolders(state === 'open');
           if (first) await setOther();
           first = false;

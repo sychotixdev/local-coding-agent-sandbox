@@ -64,11 +64,15 @@ function Test-Settings {
   foreach ($name in -split $c.DATA_PACKAGES | Where-Object { $_ }) {
     if ($name -notmatch '^[A-Za-z0-9][\w.-]*(\[[\w,.-]+\])?(==[\w.]+)?$') { throw "DATA_PACKAGES must be names of Python packages with spaces between them, such as: scikit-learn statsmodels==0.14.5. Now: '$($c.DATA_PACKAGES)'" }
   }
-  foreach ($site in -split $c.ALLOWED_SITES | Where-Object { $_ }) {
-    if ($site -notmatch '^(\*\.)?[\w-]+(\.[\w-]+)+$') { throw "ALLOWED_SITES must be names of websites with spaces between them, such as: pypi.org docs.python.org. Now: '$($c.ALLOWED_SITES)'" }
+  foreach ($key in 'ALLOWED_SITES', 'ALLOWED_SITES_WITH_DATA') {
+    foreach ($site in -split $c[$key] | Where-Object { $_ }) {
+      if ($site -notmatch '^(\*\.)?[\w-]+(\.[\w-]+)+$') { throw "$key must be names of websites with spaces between them, such as: pypi.org docs.python.org. Now: '$($c[$key])'" }
+    }
   }
   if ($c.INTERNET -cnotin 'limited', 'off', 'on') { throw "INTERNET must be limited, off or on. Now: '$($c.INTERNET)'" }
   if ($c.INTERNET -eq 'limited' -and !$c.ALLOWED_SITES) { throw 'ALLOWED_SITES is empty, which would allow every site. Set INTERNET to off or on, or list the sites.' }
+  if ($c.INTERNET_WITH_DATA -cnotin 'off', 'limited') { throw "INTERNET_WITH_DATA must be off or limited, because the agent could send customer data to any website. Now: '$($c.INTERNET_WITH_DATA)'" }
+  if ($c.INTERNET_WITH_DATA -eq 'limited' -and !$c.ALLOWED_SITES_WITH_DATA) { throw 'ALLOWED_SITES_WITH_DATA is empty. List the sites, or set INTERNET_WITH_DATA to off.' }
   if ($c.PYTHON_VERSION -notmatch '^3\.\d+$') { throw "PYTHON_VERSION must look like 3.14. Now: '$($c.PYTHON_VERSION)'" }
   if ([int]$c.OUTPUT -ge [int]$c.CONTEXT) { throw 'OUTPUT must be smaller than CONTEXT.' }
   if ($c.SPEC_TYPE -cnotin 'none', 'draft-mtp') { throw "SPEC_TYPE must be none or draft-mtp. Now: '$($c.SPEC_TYPE)'" }
@@ -314,13 +318,14 @@ function Set-Tools {
 
   foreach ($f in Get-ChildItem "$kit\tools" -File) { Update-File "$agent\tools\$($f.Name)" (Read-Template $f.FullName) }
   $start = "@echo off`nset PYTHONUTF8=1`nset MPLBACKEND=Agg`nset ""PATH=$agent\tools\venv\Scripts;%PATH%""`n"
+  $withData = if ($c.INTERNET_WITH_DATA -eq 'limited') { "While it is open, you can only reach these sites: $($c.ALLOWED_SITES_WITH_DATA). Never send customer data to them." } else { 'While it is open, there is no internet.' }
   $commands = [ordered]@{
     'data-python' = "$start""$python"" %*"
     'open-data' = @"
 @echo off
-findstr /b /c:"open" "$agent\gate\state.txt" | findstr /x /c:"open" >nul && (echo The data folder is open. There is no internet. & exit /b 0)
+findstr /b /c:"open" "$agent\gate\state.txt" | findstr /x /c:"open" >nul && (echo The data folder is open. $withData & exit /b 0)
 echo open> "$agent\ask\open"
-echo Asked VS Code to open the data folder. This takes about 5 seconds, and closes the internet for this chat.
+echo Asked VS Code to open the data folder. This takes about 5 seconds, and changes the internet for this chat. $withData
 echo Now run this on its own: Start-Sleep 8; Get-Content "$agent\gate\state.txt"
 echo When it says open, read the files. If it does not after two tries, tell the user that the extension Data gate does not run.
 "@
@@ -463,6 +468,7 @@ function Set-Extension {
   Step 'VS Code extension that guards the data folder'
   $config = [ordered]@{
     agent = $agent; projects = $projects; internet = $c.INTERNET; sites = @(-split $c.ALLOWED_SITES | Where-Object { $_ })
+    internetWithData = $c.INTERNET_WITH_DATA; sitesWithData = @(-split $c.ALLOWED_SITES_WITH_DATA | Where-Object { $_ })
     closeMinutes = [double]::Parse($c.CLOSE_MINUTES, [Globalization.CultureInfo]::InvariantCulture); model = 'customendpoint/Local/qwen4'
   } | ConvertTo-Json
   $package = Read-Text "$kit\gate\extension\package.json"
@@ -474,7 +480,7 @@ function Set-Extension {
   $installed = (Ask-Program code --list-extensions) -match "(?m)^$($info.publisher)\.$($info.name)$"
   if ($installed -and (Read-Text $state).Trim() -eq $key) { return }
   $settings = "$user\settings.json"
-  Change "Install the extension Data gate. It changes your VS Code settings (backup: settings.json.bak-$stamp): sandbox on, agent internet '$($c.INTERNET)', the folders above, the local model and manual permissions as the default, no questions about web pages on the allowed sites, and no automatic opening of Git repositories in subfolders" {
+  Change "Install the extension Data gate. It changes your VS Code settings (backup: settings.json.bak-$stamp): sandbox on, agent internet '$($c.INTERNET)' without customer data and '$($c.INTERNET_WITH_DATA)' with it, the folders above, the local model and manual permissions as the default, no questions about web pages on the allowed sites, and no automatic opening of Git repositories in subfolders" {
     $vsix = "$agent\.setup\data-gate.vsix"
     New-Vsix $vsix ([ordered]@{ 'extension/package.json' = $package; 'extension/main.js' = $code; 'extension/config.json' = $config }) $info
     if (Test-Path $settings) { Copy-Item $settings "$settings.bak-$stamp" }

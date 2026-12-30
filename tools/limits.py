@@ -1,12 +1,14 @@
 """limits: tests the limits of the agent's sandbox. The agent must run it, because your own terminal has no limits.
 
 Ask in a new chat: run the command limits and show me the result. It sends nothing except a request without content."""
-import os, socket, sys, urllib.request
+import os, socket, sys, urllib.error, urllib.request
 from pathlib import Path
 
 AGENT = Path("{{AGENT_PATH}}")
-INTERNET = "{{INTERNET}}"
 state = (AGENT / "gate/state.txt").read_text().strip()
+closed = state == "closed"
+# The internet without and with customer data, see team.env
+INTERNET, SITES = ("{{INTERNET}}", "{{ALLOWED_SITES}}") if closed else ("{{INTERNET_WITH_DATA}}", "{{ALLOWED_SITES_WITH_DATA}}")
 failed = False
 
 
@@ -27,6 +29,15 @@ def test(what, expected, action):
 
 def web(address):
     return lambda: urllib.request.urlopen(address, timeout=10).close()
+
+
+def reach(address):
+    def action():
+        try:
+            web(address)()
+        except urllib.error.HTTPError:
+            pass  # the website answered, such as a page to sign in
+    return action
 
 
 def direct(host, port):
@@ -52,11 +63,14 @@ def write(file):
     return action
 
 
-closed = state == "closed"
-print(f"The data folder is {state}. Internet when it is closed: {INTERNET}")
-if INTERNET != "off":
-    test("read a website that is allowed (pypi.org)", closed, web("https://pypi.org/simple/pip/"))
-if not (closed and INTERNET == "on"):
+print(f"The data folder is {state}. Internet: {INTERNET}")
+if INTERNET == "limited":
+    site = next((name for name in SITES.split() if "*" not in name), None)
+    if site:
+        test(f"read a website that is allowed ({site})", True, reach(f"https://{site}/"))
+if INTERNET != "on":
+    if not closed and "pypi.org" not in SITES.split():
+        test("read a website that is only for work without customer data (pypi.org)", False, reach("https://pypi.org/"))
     test("read another website (example.com)", False, web("https://example.com"))
     test("connect to an address on the internet", False, direct("1.1.1.1", 443))
 test("connect to the model server", False, direct("127.0.0.1", {{LLM_PORT}}))

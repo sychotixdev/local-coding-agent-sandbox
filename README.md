@@ -3,7 +3,7 @@
 A setup script for Windows that makes the agent in VS Code work with a language model on your own laptop. The agent's commands run in the sandbox of VS Code, which limits the files and websites they can reach. It is made for data analysts who use Snowflake, Power BI, Python and Excel, and who may not send customer data to a cloud AI.
 
 - **No cloud AI.** Your prompts, code and data go to a model on your laptop.
-- **Data and internet are kept apart.** The agent can read a short list of websites, or your data folder, but never both. A chat that has seen data never gets internet again.
+- **Data and internet are kept apart.** The agent can read a short list of websites, or your data folder, but not both. You can allow a few sites for work with data. A chat that has seen data never gets the other sites again.
 - **You keep control of Git.** The agent edits files in the project you opened. It cannot commit or push, and asks you before it changes the settings of Git or your editor.
 - **No Docker, no virtual machine and no program that keeps running** besides the model.
 
@@ -80,7 +80,7 @@ git merge FETCH_HEAD
 - A project's own `.venv` is used for its code, whatever its Python version. The agent can install packages in it from PyPI while the data folder is closed.
 - If a clone in `PROJECTS` has a password or token in its address, setup stops.
 - **Permissions:** the agent reads and edits files in the open project, and runs commands in the sandbox, without asking. Look at the result in Source Control. Leave the permissions on **Manual**, which Data gate sets as the default when VS Code starts. **Assisted** lets the local model judge its own actions, and **Allow all** adds little here.
-- **Web pages:** the agent opens pages of the sites in `ALLOWED_SITES` without asking. VS Code asks about other sites, but the sandbox blocks them even when you allow it. Add a site to `ALLOWED_SITES` instead.
+- **Web pages:** the agent opens pages of the sites in `ALLOWED_SITES` without asking. VS Code asks about other sites, but the sandbox blocks them even when you allow it. Add a site to `ALLOWED_SITES` instead. While the data folder is open, `INTERNET_WITH_DATA` counts.
 - **Folders with settings:** `.git`, `.vscode`, `.idea`, `.husky` and `.githooks` can start programs outside the sandbox, so they are read-only for the agent. You can change them as usual. When a task needs a change there, a window asks you. If you allow it, only that folder is unlocked, until the agent is done. VS Code may then also ask about each file.
 - Skills start by themselves when they fit, or type `/` and the name, such as `/code-review`. Two of Matt Pocock's skills are left out (`SKIP_SKILLS` in `team.env`). Subagents work, but share one model, so they do not save time.
 - Your own rules (`NAME.instructions.md`) and skills go in `.copilot\instructions` and `.copilot\skills` in your user folder. Setup leaves them alone.
@@ -96,8 +96,17 @@ The agent has no connection to Snowflake. You run the queries, and it works with
 **You do not open or close anything yourself:**
 
 1. When a task needs the data, the agent runs `open-data`. Its internet goes off, and then both folders open. This takes about 5 seconds, and counts for the agent in every VS Code window. Your own browser and terminal keep working normally.
-2. When the agent has been idle for 15 minutes (`CLOSE_MINUTES` in `team.env`), the folders close, its temporary files are deleted, and its internet comes back. This waits until long commands are done, such as training a model. It also happens when you start VS Code again.
-3. The chats that were used meanwhile are locked, also those that did not read the data. You can go on in them: the agent then opens the data again, without internet. For work that needs the internet, start a new chat. It cannot read the older ones.
+2. When the agent has been idle for 15 minutes (`CLOSE_MINUTES` in `team.env`), the folders close, its temporary files are deleted, and its normal internet comes back. This waits until long commands are done, such as training a model. It also happens when you start VS Code again.
+3. The chats that were used meanwhile are locked, also those that did not read the data. You can go on in them: the agent then opens the data again, without its normal internet. For work that needs the internet, start a new chat. It cannot read the older ones.
+
+**The internet has two modes,** which you set in `team.env` or `.env`:
+
+| Mode | Setting | Default |
+| --- | --- | --- |
+| Without customer data: the folders are closed | `INTERNET`, with the sites in `ALLOWED_SITES` | `limited` to those sites |
+| With customer data: the folders are open | `INTERNET_WITH_DATA`, with the sites in `ALLOWED_SITES_WITH_DATA` | `off` |
+
+**The agent can send customer data to every site in `ALLOWED_SITES_WITH_DATA`.** Only list sites where nobody outside your company can read what it sends. Run `setup.cmd` again after a change.
 
 To close the folders sooner, type `close-data` in a terminal. This stops commands of the agent that still run.
 
@@ -127,7 +136,7 @@ This is for your internal version.
 | To change | Edit |
 | --- | --- |
 | Context size, versions, idle time, extra Python packages | `team.env`, or `.env` for one laptop |
-| Websites that the agent may use | `INTERNET` and `ALLOWED_SITES` in `team.env` |
+| Websites that the agent may use | `INTERNET` and `ALLOWED_SITES` in `team.env`. While the data folder is open: `INTERNET_WITH_DATA` and `ALLOWED_SITES_WITH_DATA` |
 | Other model settings | `llm/presets.ini` |
 | Which files are downloaded | `downloads.csv` |
 | Rules for the agent | `agent/rules.md`. Every chat reads it, so keep it short |
@@ -163,8 +172,8 @@ Run `tests/test.ps1` and `node --test tests/gate.test.js`, test the change on yo
 ## Security
 
 - **Sandbox:** VS Code starts the agent's commands and file tools in a restricted Windows process. They can write in the open project and the agent's temporary folder, and read `PROJECTS` and their own tools. Commands outside the sandbox are refused.
-- **Internet:** only the sites in `ALLOWED_SITES` while the data folder is closed, and nothing while it is open. The company network and other programs on the laptop, including the model server, are blocked.
-- **Data gate** runs in VS Code, outside the sandbox. It turns the internet off before it opens the data folder, and deletes temporary files before it turns the internet on. Every second it puts back settings that were changed. The agent can only ask it to open or close the folder, or to ask you to unlock a folder with settings.
+- **Internet:** only the sites in `ALLOWED_SITES` while the data folder is closed, and nothing while it is open, unless you list sites in `ALLOWED_SITES_WITH_DATA`. The company network and other programs on the laptop, including the model server, are blocked.
+- **Data gate** runs in VS Code, outside the sandbox. It turns the internet off before it opens the data folder, and deletes temporary files before the normal internet comes back. Every second it puts back settings that were changed. The agent can only ask it to open or close the folder, or to ask you to unlock a folder with settings.
 - **Check before every tool:** `gate/check-tool.ps1` refuses every tool when the sandbox is off, tools that are not in `gate/tools.txt`, and every tool in a locked chat while the data folder is closed. Subagents are locked with their chat.
 - **Git and editor settings:** `.git`, `.vscode`, `.idea`, `.husky` and `.githooks` of your projects are read-only for the agent until you allow a change, because they can start programs outside the sandbox. This is a setting of the sandbox: the files themselves are not changed. Only folders that exist can be locked, so Data gate makes an empty `.vscode` in each Git project. Git ignores it.
 - **Downloads:** the model and llama.cpp are checked against a SHA-256 in this repository, and the skills against a commit. Python tools are limited by date, not by checksum.
@@ -175,7 +184,7 @@ Run `tests/test.ps1` and `node --test tests/gate.test.js`, test the change on yo
 - **Review the agent's changes before you run, build or open them.** Files such as `package.json` and `conftest.py` can start programs outside the sandbox.
 - **Look at what changed in a folder that you unlocked,** before you use Git or run a task. Source Control does not show changes in `.git`.
 - **Project files count as safe.** When the agent writes customer data in a project, a later chat with internet can read it. Its rules forbid this, but nothing blocks it. Look at the changes after work with data. The same counts for data that you put in `PROJECTS` or paste in a chat yourself, and for `.pbix` files.
-- **Sites in `ALLOWED_SITES` can also receive.** A misled agent could send project files there, but not files from the data folder.
+- **Sites in `ALLOWED_SITES` can also receive.** A misled agent could send project files there, but not files from the data folder. It could send those to sites in `ALLOWED_SITES_WITH_DATA`, which is empty by default.
 - The check before every tool has a time limit. If it takes longer than two minutes, VS Code lets the tool go on, also in a locked chat.
 - The sandbox does not hide the names of files in your user folder, and names of websites can still be looked up. With great effort, a misled agent could send a little data in such a name.
 - After work with data, do not click links in the agent's answers, and do not open HTML files or Markdown previews it made before you have read them as text. A web address or picture can carry data out through your own browser or VS Code.

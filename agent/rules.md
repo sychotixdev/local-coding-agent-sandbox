@@ -18,7 +18,7 @@ applyTo: "**"
 - `unlock-folder NAME`: the folders .git, .vscode, .idea, .husky and .githooks of a project are read-only for you. Only when the task needs a change there, run this on its own, for example `unlock-folder .vscode`. The user gets a question. When it says that the shell changed, the user allowed it.
 
 # Customer data
-{{AGENT_DIR}}\data (files from the user, read-only) and {{AGENT_DIR}}\results (files that you saved for the user) are closed. When a task needs them, first look up what you need on the internet. Then run `open-data` as a command on its own: it opens both folders and closes the internet for this chat. When it says that the shell changed, the folders are open.
+{{AGENT_DIR}}\data (files from the user, read-only) and {{AGENT_DIR}}\results (files that you saved for the user) are closed. When a task needs them, first look up what you need on the internet. Then run `open-data` as a command on its own: it opens both folders. From then on, this chat has no internet, or only the few sites that `open-data` names. Never send customer data to them, also not in a search or an address. When it says that the shell changed, the folders are open.
 - Files for the user, such as a list, workbook, chart or trained model, go in {{AGENT_DIR}}\results\PROJECT NAME.
 - Rows and values from the data stay out of project files, tests and documents: make up test data.
 - Wait until a long command is done. The folders close when you have been idle for a while, and that stops it.

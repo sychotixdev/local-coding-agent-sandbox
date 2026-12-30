@@ -2,7 +2,7 @@
 web-search stackoverflow WORDS...    searches only questions on Stack Overflow, and articles on Wikipedia
 web-search ADDRESS     shows a Stack Overflow question with its best answers, because that site refuses web_fetch
 
-It can only reach the sites in ALLOWED_SITES, see team.env."""
+It can only reach the sites that are allowed in team.env."""
 import gzip, html, itertools, json, re, sys, urllib.error, urllib.parse, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -151,4 +151,4 @@ try:
 except urllib.error.HTTPError as error:
     sys.exit(f"The website answered {error.code}. Read the documentation of the product with web_fetch instead.")
 except OSError as error:
-    sys.exit(f"No answer: {error}. While the data folder is open, there is no internet.")
+    sys.exit(f"No answer: {error}. While the data folder is open, there is no internet, or only a few sites.")

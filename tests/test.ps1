@@ -31,7 +31,7 @@ Read-Settings (Save 'a.env' "$([char]0xFEFF)# note`n`nA = ""C:\my folder""  # co
 Check 'quotes, spaces and notes are removed' ($c.A -eq 'C:\my folder' -and $c.B -eq 'x#y' -and $c.C2 -eq $accent)
 Fails 'an unknown setting stops' 'Unknown setting' { Read-Settings (Save 'b.env' 'CONTXT=1') -Known }
 Fails 'a line without = stops' 'not NAME=value' { Read-Settings (Save 'c.env' 'hello') }
-foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'), @('PROJECTS', 'https://x/etl'), @('CONTEXT', '128K'), @('OUTPUT', '999999'), @('SPEC_TYPE', 'mtp'), @('INTERNET', 'yes'), @('ALLOWED_SITES', 'https://pypi.org'), @('ALLOWED_SITES', ''), @('CLOSE_MINUTES', 'x'), @('PYTHON_VERSION', '3'), @('LLM_PORT', 'x')) {
+foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'), @('PROJECTS', 'https://x/etl'), @('CONTEXT', '128K'), @('OUTPUT', '999999'), @('SPEC_TYPE', 'mtp'), @('INTERNET', 'yes'), @('ALLOWED_SITES', 'https://pypi.org'), @('ALLOWED_SITES', ''), @('INTERNET_WITH_DATA', 'on'), @('INTERNET_WITH_DATA', 'limited'), @('ALLOWED_SITES_WITH_DATA', 'https://x.org'), @('CLOSE_MINUTES', 'x'), @('PYTHON_VERSION', '3'), @('LLM_PORT', 'x')) {
   New-Settings; $c[$bad[0]] = $bad[1]
   Fails "wrong $($bad[0]) stops" $bad[0] { Test-Settings }
 }
