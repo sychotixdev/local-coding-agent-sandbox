@@ -1,9 +1,0 @@
-# Tells Docker Sandboxes to start from this image, instead of sbx/shell from Docker Hub. Setup fills in the name.
-schemaVersion: "2"
-kind: sandbox
-name: agent-base
-displayName: Agent base
-description: Sandbox image for the coding agent
-sandbox:
-  image: IMAGE
-  entrypoint: ["bash", "-l"]

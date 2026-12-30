@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-KPIS = Path("/projects/snowflake-schema/kpis.md")
+KPIS = Path("{{PROJECTS_PATH}}/snowflake-schema/kpis.md")
 MOST = 1_000_000  # rows of a file that are read
 DATES = {"year-month-day": r"\d{4}-\d\d?-\d\d?([ T].*)?", "with - and the year last": r"\d\d?-\d\d?-\d{2,4}([ T].*)?",
          "with / and the year last": r"\d\d?/\d\d?/\d{2,4}([ T].*)?", "with . and the year last": r"\d\d?\.\d\d?\.\d{2,4}([ T].*)?"}

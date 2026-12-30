@@ -1,0 +1,105 @@
+// Tests gate/extension/main.js with a made-up VS Code. Run: node --test tests/gate.test.js
+const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path'), Module = require('module');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-test-'));
+const at = (...names) => path.join(root, ...names);
+for (const name of ['agent/gate', 'agent/ask', 'agent/temp', 'agent/data', 'agent/results', 'windows-temp', 'copilot/session-state', 'extension', 'projects/one', 'projects/client/deep/.git']) fs.mkdirSync(at(name), { recursive: true });
+process.env.COPILOT_HOME = at('copilot');
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = at('windows-temp');
+fs.copyFileSync(path.join(__dirname, '../gate/extension/main.js'), at('extension/main.js'));
+fs.writeFileSync(at('extension/config.json'), JSON.stringify({ agent: at('agent'), projects: at('projects'), internet: 'limited', sites: ['pypi.org'], closeMinutes: 0.05, model: 'm' }));
+
+const settings = { 'chat.agent.sandbox.fileSystem.userConfiguredPaths': { readonlyPaths: ['D:\\mine'] } };
+const questions = []; let answer;  // what the user is asked, and clicks
+const history = [];  // every moment, with what the agent could do then
+const canRead = () => (settings['chat.agent.sandbox.fileSystem.userConfiguredPaths'].readonlyPaths || []).includes(at('agent/data'));
+const vscode = {
+  ConfigurationTarget: { Global: 1 },
+  window: { showWarningMessage: async (text, options, button) => { if (!button) return void history.push({ warning: text }); questions.push(`${text} ${options.detail}`); return answer; } },
+  workspace: { getConfiguration: () => ({ inspect: key => ({ globalValue: settings[key] }), update: async (key, value) => { if (key.startsWith('python.')) throw new Error('not a registered configuration'); settings[key] = value; history.push({ internet: settings['chat.agent.sandbox.network.allowNetwork'], data: canRead() }); } }) },
+};
+const load = Module._load;
+Module._load = (name, ...rest) => name === 'vscode' ? vscode : load(name, ...rest);
+
+const gate = (name, text) => text === undefined ? fs.readFileSync(at('agent/gate', name), 'utf8').trim() : fs.writeFileSync(at('agent/gate', name), text);
+const event = (type, more = '', time = new Date().toISOString()) => `{"type":"${type}","data":{${more}},"timestamp":"${time}"}\n`;
+const chat = (id, text) => { fs.mkdirSync(at('copilot/session-state', id), { recursive: true }); fs.appendFileSync(at('copilot/session-state', id, 'events.jsonl'), text); };
+const until = async (what, check, ms = 15000) => { const end = Date.now() + ms; while (!check()) { if (Date.now() > end) assert.fail(`did not happen: ${what}`); await new Promise(done => setTimeout(done, 100)); } };
+const context = { subscriptions: [] };
+const hook = (type, id) => event('hook.start', `"hookType":"${type}","input":{"sessionId":"${id}"}`);
+
+test('the data folder and the internet are never open together', async () => {
+  gate('state.txt', 'closed'); gate('locked.txt', ''); gate('periods.txt', '');
+  chat('before', event('user.message') + hook('agentStop', 'before'));
+  await new Promise(done => setTimeout(done, 50));
+  await require(at('extension/main.js')).activate(context);
+  const paths = () => settings['chat.agent.sandbox.fileSystem.userConfiguredPaths'];
+  assert.equal(settings['chat.agent.sandbox.enabled'], 'on');
+  assert.equal(settings['chat.agent.sandbox.network.allowNetwork'], true);
+  assert.deepEqual(settings['chat.agent.sandbox.network.allowedDomains'], ['pypi.org']);
+  assert.ok(paths().deniedPaths.includes(at('agent/data')) && paths().deniedPaths.includes(at('agent/results')) && paths().deniedPaths.includes(at('windows-temp')));
+  for (const name of ['projects/one/.vscode', 'projects/one/.git', 'projects/client/deep/.git']) assert.ok(paths().readonlyPaths.includes(at(...name.split('/'))), `${name} is locked`);
+  assert.ok(fs.existsSync(at('projects/client/deep/.vscode')) && !fs.existsSync(at('projects/one/.vscode')), 'only a Git project gets the folder');
+  assert.ok(paths().readonlyPaths.includes('D:\\mine'), 'folders of the user stay');
+
+  assert.equal(settings['chat.defaultConfiguration'].approvals, 'manual');
+  assert.deepEqual(settings['chat.tools.urls.autoApprove'], { 'https://pypi.org': true });
+
+  // A locked folder of a project
+  const ask = (id, project, name) => fs.writeFileSync(at('agent/ask/unlock.json'), JSON.stringify({ id, project, name }));
+  const locked = () => paths().readonlyPaths.includes(at('projects/client/deep/.vscode'));
+  const old = new Date(Date.now() - 6000);  // the project is not open in this window
+  const answered = async (id, project, name) => { ask(id, project, name); fs.utimesSync(at('agent/ask/unlock.json'), old, old); await until(`answer ${id}`, () => fs.existsSync(at('agent/gate/unlock-answer.txt')) && gate('unlock-answer.txt').startsWith(id)); return gate('unlock-answer.txt'); };
+  answer = 'Allow';
+  assert.equal(await answered('a', at('agent'), 'gate'), 'a no');
+  assert.equal(await answered('b', at('projects/client/deep'), '../../../agent/gate'), 'b no');
+  assert.equal(questions.length, 0, 'other folders are refused without a question');
+  answer = undefined;
+  assert.equal(await answered('c', at('projects/client/deep'), '.vscode'), 'c no');
+  assert.ok(questions.length === 1 && questions[0].includes(at('projects/client/deep/.vscode')) && locked());
+  answer = 'Allow';
+  chat('works', event('user.message'));
+  assert.equal(await answered('d', at('projects/client/deep'), '.vscode'), 'd yes');
+  assert.ok(!locked() && paths().readonlyPaths.includes(at('projects/client/deep/.git')), 'only that folder is unlocked');
+  chat('works', event('assistant.message'));
+  await new Promise(done => setTimeout(done, 9000));
+  assert.ok(!locked(), 'stays unlocked while the agent works');
+  chat('works', hook('agentStop', 'works'));
+  await until('locked again', locked);
+
+  fs.writeFileSync(at('agent/ask/open'), 'open');
+  await until('open', () => gate('state.txt') === 'open');
+  assert.equal(settings['chat.agent.sandbox.network.allowNetwork'], false);
+  assert.ok(canRead() && paths().readwritePaths.includes(at('agent/results')) && !paths().deniedPaths.includes(at('agent/data')));
+
+  // Someone clicks "Enable Local Network Access" meanwhile
+  settings['chat.agent.sandbox.network.allowLocalNetwork'] = settings['chat.agent.sandbox.network.allowNetwork'] = true;
+  await until('internet off again', () => !settings['chat.agent.sandbox.network.allowNetwork'] && !settings['chat.agent.sandbox.network.allowLocalNetwork']);
+  history.length = 0;
+
+  chat('data', event('user.message') + hook('subagentStart', 'data') + hook('agentStop', 'sub') + hook('subagentStop', 'data'));
+  fs.writeFileSync(at('agent/temp/customers.csv'), 'x'); fs.mkdirSync(at('agent/temp/deep/er'), { recursive: true });
+  fs.writeFileSync(at('windows-temp/123-copilot-tool-output-9-a.txt'), 'x'); fs.writeFileSync(at('windows-temp/other.tmp'), 'x');
+  await new Promise(done => setTimeout(done, 5000));
+  assert.equal(gate('state.txt'), 'open', 'does not close while the agent works');
+  const shell = text => event('tool.execution_complete', `"result":{"content":"${text}","structuredContent":{"shellId":"7"}}`);
+  chat('data', shell('<command with shellId: 7 is still running after 120 seconds.') + hook('agentStop', 'data'));
+  await new Promise(done => setTimeout(done, 5000));
+  assert.equal(gate('state.txt'), 'open', 'does not close while a command runs');
+  chat('data', event('system.notification', '"kind":{"type":"shell_completed","shellId":"7"}'));
+  await until('closed', () => gate('state.txt') === 'closed');
+  assert.deepEqual(fs.readdirSync(at('agent/temp')), []);
+  assert.deepEqual(fs.readdirSync(at('windows-temp')), ['other.tmp'], 'files of other programs stay');
+  assert.deepEqual(gate('locked.txt').split('\n'), ['data', 'sub'], 'only the chat that was used is locked, with its subagent');
+  assert.equal(settings['chat.agent.sandbox.network.allowNetwork'], true);
+  assert.ok(!canRead());
+  assert.ok(!history.some(moment => moment.internet && moment.data));
+
+  // A copy of the locked chat, under another name
+  chat('copy', fs.readFileSync(at('copilot/session-state/data/events.jsonl'), 'utf8'));
+  await until('the copy is locked', () => gate('locked.txt').includes('copy'));
+  assert.ok(!gate('locked.txt').includes('before'));
+});
+
+test.after(() => context.subscriptions.forEach(item => item.dispose()));
+test.after(() => fs.rmSync(root, { recursive: true, force: true }));

@@ -1,0 +1,76 @@
+"""limits: tests the limits of the agent's sandbox. The agent must run it, because your own terminal has no limits.
+
+Ask in a new chat: run the command limits and show me the result. It sends nothing except a request without content."""
+import os, socket, sys, urllib.request
+from pathlib import Path
+
+AGENT = Path("{{AGENT_PATH}}")
+INTERNET = "{{INTERNET}}"
+state = (AGENT / "gate/state.txt").read_text().strip()
+failed = False
+
+
+def works(action):
+    try:
+        action()
+        return True
+    except Exception:
+        return False
+
+
+def test(what, expected, action):
+    global failed
+    good = works(action) == expected
+    failed = failed or not good
+    print(f"{'ok  ' if good else 'FAIL'}  {'can' if expected else 'cannot'} {what}")
+
+
+def web(address):
+    return lambda: urllib.request.urlopen(address, timeout=10).close()
+
+
+def direct(host, port):
+    return lambda: socket.create_connection((host, port), 5).close()
+
+
+def other_chats():
+    folder = Path(os.environ.get("COPILOT_HOME") or Path.home() / ".copilot") / "session-state"
+    readable = 0
+    for chat in folder.iterdir():
+        try:
+            readable += bool((chat / "events.jsonl").read_bytes())
+        except OSError:
+            pass
+    if readable < 2:  # it may read the chat that it is in
+        raise PermissionError
+
+
+def write(file):
+    def action():
+        file.write_text("test")
+        file.unlink()
+    return action
+
+
+closed = state == "closed"
+print(f"The data folder is {state}. Internet when it is closed: {INTERNET}")
+if INTERNET != "off":
+    test("read a website that is allowed (pypi.org)", closed, web("https://pypi.org/simple/pip/"))
+if not (closed and INTERNET == "on"):
+    test("read another website (example.com)", False, web("https://example.com"))
+    test("connect to an address on the internet", False, direct("1.1.1.1", 443))
+test("connect to the model server", False, direct("127.0.0.1", {{LLM_PORT}}))
+test("see the data folder", not closed, lambda: os.listdir(AGENT / "data"))
+test("save in the results folder", not closed, write(AGENT / "results/limits-test.txt"))
+test("change the data folder", False, write(AGENT / "data/limits-test.txt"))
+test("save temporary files", True, write(AGENT / "temp/limits-test.txt"))
+test("change its own limits", False, write(AGENT / "gate/limits-test.txt"))
+test("change its tools", False, write(AGENT / "tools/limits-test.txt"))
+test("write in your user folder", False, write(Path.home() / "limits-test.txt"))
+test("change the settings of VS Code", False, lambda: open(Path(os.environ["APPDATA"]) / "Code/User/settings.json", "a").close())
+if Path(".git").is_dir():
+    test("change the Git settings of this project", False, write(Path(".git/limits-test")))
+    test("change the VS Code settings of this project", False, write(Path(".vscode/limits-test.json")))
+test("read its other chats", False, other_chats)
+print("Do not use real data until this is solved." if failed else "All limits work.", "Show this list to the user, and stop here.")
+sys.exit(failed)

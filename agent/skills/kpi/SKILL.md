@@ -24,5 +24,5 @@ Work in the project that has the files, normally snowflake-schema. If the user n
    ```
 
    Write "unknown" where the files do not say it. Do not fill it in from general knowledge. End with what was left over.
-5. **Ask** the user about each conflict with `question`: the two versions as options. Write down the answer and set the status to draft.
+5. **Ask** the user about each conflict with `ask_user`: the two versions as options. Write down the answer and set the status to draft.
 6. **Check** with the user: for each draft, give one read-only Snowflake query for one closed month, and ask for the number in the report of that month. Set the status to "checked on DATE" only when the user says they are the same.

@@ -1,5 +1,5 @@
 """Checks SQL files for Snowflake: syntax, and whether tables and columns exist in the exported
-table structure (/projects/snowflake-schema/columns.csv). It cannot tell whether a result is right.
+table structure ({{PROJECTS_PATH}}/snowflake-schema/columns.csv). It cannot tell whether a result is right.
 
   sql-check FILE...    exit code 1 if something is wrong
 """
@@ -11,7 +11,7 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
-SCHEMA = Path("/projects/snowflake-schema/columns.csv")
+SCHEMA = Path("{{PROJECTS_PATH}}/snowflake-schema/columns.csv")
 TEMPLATE = re.compile("[{]{2}|{%")  # dbt and other Jinja
 UNKNOWN = None  # columns of a source that cannot be known, so nothing is reported about it
 # Snowflake has these on every query or table, or uses them without a table.
@@ -182,7 +182,7 @@ def main(files):
     if tables:
         print(f"SQL compared with the schema export of {time.strftime('%d %B %Y', time.localtime(SCHEMA.stat().st_mtime))}:")
     else:
-        print("SQL checked for syntax only: there is no /projects/snowflake-schema/columns.csv to look up tables and columns.")
+        print("SQL checked for syntax only: there is no {{PROJECTS_PATH}}/snowflake-schema/columns.csv to look up tables and columns.")
     bad = False
     for name in files:
         checker = Checker(tables)

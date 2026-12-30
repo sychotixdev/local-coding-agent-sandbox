@@ -6,3 +6,5 @@ pool:
 steps:
   - powershell: ./tests/test.ps1
     displayName: Test the setup script
+  - script: node --test tests/gate.test.js
+    displayName: Test the extension

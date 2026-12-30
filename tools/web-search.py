@@ -1,9 +1,8 @@
-#!/usr/bin/python3
 """web-search WORDS...    searches the web. Name the product to search its documentation: snowflake, duckdb, pandas, python, dax, power bi, power query
 web-search stackoverflow WORDS...    searches only questions on Stack Overflow, and articles on Wikipedia
-web-search ADDRESS     shows a Stack Overflow question with its best answers, because that site refuses webfetch
+web-search ADDRESS     shows a Stack Overflow question with its best answers, because that site refuses web_fetch
 
-The search tool of OpenCode cannot work here: it has to send, and the sandbox only lets it read."""
+It can only reach the sites in ALLOWED_SITES, see team.env."""
 import gzip, html, itertools, json, re, sys, urllib.error, urllib.parse, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -105,7 +104,7 @@ def documentation(query):
             print(f"The documentation of {product} did not answer: {error}")
             continue
         fits = fits or good
-        print(f"Documentation of {product}. Read a page with webfetch:" if found else f"Documentation of {product}: no page with these words. Try the name of the function.")
+        print(f"Documentation of {product}. Read a page with web_fetch:" if found else f"Documentation of {product}: no page with these words. Try the name of the function.")
         for title, address in found:
             print(f"- {html.unescape(title)}\n  {address}")
     return bool(named), fits
@@ -121,7 +120,7 @@ def questions(words, wikipedia=True):
         return
     found = get(f"https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=3&srsearch={query}")["query"]["search"]
     if found:
-        print("Wikipedia. Read one with webfetch:")
+        print("Wikipedia. Read one with web_fetch:")
     for item in found:
         print(f"- https://en.wikipedia.org/wiki/{urllib.parse.quote(item['title'].replace(' ', '_'))}")
 
@@ -150,6 +149,6 @@ try:
         else:
             questions(words, wikipedia=not named)
 except urllib.error.HTTPError as error:
-    sys.exit(f"The website answered {error.code}. Read the documentation of the product with webfetch instead.")
+    sys.exit(f"The website answered {error.code}. Read the documentation of the product with web_fetch instead.")
 except OSError as error:
-    sys.exit(f"No answer: {error}. If you opened the data folder, there is no internet any more. Use ask-web.")
+    sys.exit(f"No answer: {error}. While the data folder is open, there is no internet.")
