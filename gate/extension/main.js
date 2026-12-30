@@ -7,7 +7,7 @@
 // While a chat is locked, check-tool.ps1 refuses its tools until the folder is open again.
 //
 // It also locks the folders of a project that can start programs outside the sandbox, until you allow a change.
-const vscode = require('vscode'), fs = require('fs'), os = require('os'), path = require('path');
+const vscode = require('vscode'), fs = require('fs'), os = require('os'), path = require('path'), net = require('net'), { spawn } = require('child_process');
 const config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));  // written by setup.ps1
 
 const GATE = path.join(config.agent, 'gate');  // the agent can read this folder, but not change it
@@ -278,12 +278,18 @@ async function askUnlock() {
       const detail = `${target}\n\nThis folder can start programs on your laptop, outside the sandbox. It is locked again when the agent is done. Look at the changes before you go on.${hidden}`;
       allowed = await vscode.window.showWarningMessage(`The agent asks to change ${name} in ${path.basename(project)}. Allow this?`, { modal: true, detail }, 'Allow') === 'Allow';
       if (allowed) {
+        // First let unlock-folder end, because changing the sandbox would show it as failed.
+        // Until the folder is unlocked, check-tool.ps1 waits with the next command.
+        write('unlocking.txt', '');
+        write('unlock-answer.txt', `${id} yes`);
+        await wait(6000);
         write('unlocked.txt', [...new Set([...unlocked(), target])].join('\n') + '\n');
-        await wait(4000);  // the settings change within a second, and VS Code then starts a new shell
+        await wait(2500);
+        fs.rmSync(file('unlocking.txt'), { force: true });
       }
       log(`unlock ${target}: ${allowed ? 'allowed' : 'refused'}`);
     }
-    write('unlock-answer.txt', `${id} ${allowed ? 'yes' : 'no'}`);
+    if (!allowed) write('unlock-answer.txt', `${id} no`);
   } finally { asking = false; }
 }
 
@@ -294,6 +300,48 @@ function relock(start) {
   if (!start && (Date.now() - since < 10000 || chats().some(chat => chat.changed >= since && busy(chat, since)))) return;
   write('unlocked.txt', '');
   log('locked the project folders again');
+}
+
+// ---- What you see in VS Code ----
+let bar, modelOn = false, modelAt = 0;
+function showState() {
+  if (Date.now() - modelAt > 5000) {
+    modelAt = Date.now();
+    const line = net.connect(config.port, '127.0.0.1');
+    const done = on => { modelOn = on; line.destroy(); };
+    line.setTimeout(2000, () => done(false)); line.on('connect', () => done(true)); line.on('error', () => done(false));
+  }
+  const state = read('state.txt');
+  const [data, internet] = { closed: ['closed', config.internet], open: ['open', config.internetWithData], opening: ['opening', 'off'] }[state] || ['closing', 'off'];
+  bar.text = `${state === 'open' ? '$(unlock)' : '$(lock)'} Data ${data} · Internet ${internet} · Model ${modelOn ? 'on' : 'off'}`;
+  bar.tooltip = 'What the agent can use now: the customer data folder, the internet and the local model. Click to change it.';
+}
+
+async function menu() {
+  const items = [];
+  if (read('state.txt') === 'open') items.push({ label: 'Close the data folder', detail: 'Stops commands of the agent that still run', run: () => fs.writeFileSync(path.join(ASK, 'close'), 'close') });
+  if (!modelOn) items.push({ label: 'Start the model', detail: 'Opens a small window. The first answer can take a few minutes', run: () => spawn('cmd.exe', ['/c', 'start-llm.cmd'], { cwd: path.join(config.agent, 'bin'), detached: true, stdio: 'ignore' }).on('error', error => log(`error: ${error.message}`)).unref() });
+  if (!items.length) return vscode.window.showInformationMessage('The data folder is closed and the model is on. The agent opens the data folder by itself when it needs it.');
+  (await vscode.window.showQuickPick(items, { placeHolder: 'Data gate' }))?.run();
+}
+
+// Tells you once why a chat has no normal internet any more, when you go on in it
+const told = new Set(), checked = new Map();
+async function tellLocked() {
+  if (!vscode.window.state.focused) return;  // you typed in the window that has the focus
+  const closed = periods().at(-1)?.[1], ids = locked();
+  for (const chat of closed ? chats() : []) {
+    if (chat.changed <= closed || !ids.has(chat.id) || told.has(chat.id) || checked.get(chat.id) === chat.changed) continue;
+    checked.set(chat.id, chat.changed);
+    const again = fs.readFileSync(chat.events, 'utf8').split('\n').some(line => {
+      try { const event = JSON.parse(line); return event.type === 'user.message' && !event.agentId && Date.parse(event.timestamp) > closed; } catch { return false; }
+    });
+    if (!again) continue;
+    told.add(chat.id);
+    const internet = config.internetWithData === 'limited' ? 'only the internet sites for work with data' : 'no internet';
+    const choice = await vscode.window.showInformationMessage(`This chat was used while the data folder was open. The agent can go on with the data, but has ${internet} here. For other work, start a new chat.`, 'New chat');
+    if (choice) await vscode.commands.executeCommand('workbench.action.chat.newChat');
+  }
 }
 
 // ---- Every second, in one of the VS Code windows ----
@@ -313,6 +361,7 @@ function windows() {
 // After sleep, two windows can both think that the other one is gone. The last one that wrote its name goes on.
 function stillLeader() { if (read('leader.txt') !== me) throw new Error('another window took over'); }
 
+const requested = name => { try { return Date.now() - fs.statSync(path.join(ASK, name)).mtimeMs; } catch { return 0; } };
 function asked(name) {
   const request = path.join(ASK, name);
   if (!fs.existsSync(request)) return false;
@@ -325,7 +374,8 @@ async function look(start) {
   if (state !== 'open' && state !== 'closed') return close(state ? 'was not finished' : 'first start');
   if (start && state === 'open') return close('VS Code was closed');
   if (asked('close') && state === 'open') return close('asked');
-  if (asked('open') && state === 'closed') return open();
+  // Not at once, so that the command open-data ends first. Changing the sandbox would show it as failed.
+  if (requested('open') > 6000 && asked('open') && state === 'closed') return open();
   if (state === 'open') {
     const used = chats().filter(chat => chat.changed >= Number(read('opened.txt')));
     const last = Math.max(Date.now() - age('state.txt'), ...used.map(chat => chat.changed));
@@ -348,17 +398,25 @@ exports.activate = context => {
   if (!windows().length) write('start.txt', '');
   for (const name of fs.readdirSync(file('windows'))) if (!alive(name)) fs.rmSync(file(path.join('windows', name)), { force: true });
 
+  bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 1000);
+  bar.command = 'dataGate.menu';
+  bar.show();
+  context.subscriptions.push(bar, vscode.commands.registerCommand('dataGate.menu', menu));
+
   let working = false;
   const tick = async () => {
     const folders = (vscode.workspace.workspaceFolders || []).map(item => item.uri.fsPath.replace(/^[a-z]:/, drive => drive.toUpperCase()));
     try { write(path.join('windows', me), JSON.stringify(folders)); } catch (error) { log(`error: ${error.message}`); }
+    try { showState(); } catch (error) { log(`error: ${error.message}`); }
+    tellLocked().catch(error => log(`error: ${error.message}`));
     askUnlock().catch(error => log(`error: ${error.message}`));  // does not wait, because a question can stay open
     if (working) return;
     working = true;
     const leader = read('leader.txt');
     if (leader !== me) {
       // Take the lead at the next look, if no other window did at the same moment
-      try { if (!leader || !alive(leader) || age('leader.txt') > GONE) write('leader.txt', me); } catch (error) { log(`error: ${error.message}`); }
+      // The file is empty for a moment while the other window writes it
+      try { if (age('leader.txt') > GONE || (leader && !alive(leader))) write('leader.txt', me); } catch (error) { log(`error: ${error.message}`); }
     } else {
       const beat = setInterval(() => { try { if (read('leader.txt') === me) write('leader.txt', me); } catch { } }, 2000);  // opening and closing take a while
       const start = fs.existsSync(file('start.txt'));

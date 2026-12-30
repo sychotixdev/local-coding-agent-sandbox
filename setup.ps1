@@ -329,9 +329,8 @@ function Set-Tools {
 @echo off
 findstr /b /c:"open" "%~dp0..\gate\state.txt" | findstr /x /c:"open" >nul && (echo The data folder is open. $withData & exit /b 0)
 echo open> "%~dp0..\ask\open"
-echo Asked VS Code to open the data folder. This takes about 5 seconds, and changes the internet for this chat. $withData
-echo Now run this on its own: Start-Sleep 8; Get-Content "%~dp0..\gate\state.txt"
-echo When it says open, read the files. If it does not after two tries, tell the user that the extension Data gate does not run.
+echo The data folder opens now, and the internet changes for this chat. $withData
+echo Go on with your next command. It waits until the folder is open. If the folder is still closed then, tell the user that the extension Data gate does not run.
 "@
     'close-data' = "@echo off`necho close> ""%~dp0..\ask\close""`necho Asked VS Code to close the data folder. Chats that saw data keep working only after open-data."
     'data' = "@for %%I in (""%~dp0..\data"") do @explorer ""%%~fI""`n@exit /b 0"
@@ -504,6 +503,7 @@ function Set-Extension {
     agent = $agent; projects = $projects; internet = $c.INTERNET; sites = @(-split $c.ALLOWED_SITES | Where-Object { $_ })
     internetWithData = $c.INTERNET_WITH_DATA; sitesWithData = @(-split $c.ALLOWED_SITES_WITH_DATA | Where-Object { $_ })
     programs = @(Get-ProgramFolders)
+    port = [int]$c.LLM_PORT
     closeMinutes = [double]::Parse($c.CLOSE_MINUTES, [Globalization.CultureInfo]::InvariantCulture); model = 'customendpoint/Local/qwen4'
   } | ConvertTo-Json
   $package = Read-Text "$kit\gate\extension\package.json"

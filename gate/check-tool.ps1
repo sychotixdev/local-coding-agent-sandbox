@@ -27,7 +27,13 @@ try {
 
   if ([IO.File]::ReadAllLines("$gate\tools.txt") -cnotcontains $call.toolName) { Refuse "The tool $($call.toolName) is not allowed here, because it can work outside the sandbox or read other chats. Use the terminal or another tool." }
 
-  $state = [IO.File]::ReadAllText("$gate\state.txt").Trim()
+  # The data folder or another folder opens now. Wait for it, because VS Code stops what runs while the sandbox changes.
+  for ($i = 0; $i -lt 50; $i++) {
+    $state = [IO.File]::ReadAllText("$gate\state.txt").Trim()
+    $recent = @("$gate\unlocking.txt", "$(Split-Path $gate)\ask\open" | Where-Object { ([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($_)).TotalSeconds -lt 30 })
+    if ($state -ne 'opening' -and !$recent) { break }
+    Start-Sleep -Milliseconds 500
+  }
   if ($state -in 'closing', 'deleting') { Refuse 'The data folder is closing. Try again in 10 seconds. If this stays, tell the user to look at the warning in VS Code: a program may still use a temporary file.' }
   $asks = $call.toolName -eq 'powershell' -and $command.Trim() -match '^open-data(\.cmd)?$'
   if ($state -ne 'open' -and !$asks -and [IO.File]::ReadAllLines("$gate\locked.txt") -contains $call.sessionId) {

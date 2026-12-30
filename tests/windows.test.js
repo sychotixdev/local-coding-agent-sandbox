@@ -5,8 +5,8 @@ if (process.env.GATE_WINDOW) {  // one window: its settings are in a file that a
   const root = process.env.GATE_WINDOW, file = path.join(root, 'settings.json'), Module = require('module'), load = Module._load;
   const settings = () => JSON.parse(fs.readFileSync(file, 'utf8'));
   const vscode = {
-    ConfigurationTarget: { Global: 1 },
-    window: { showWarningMessage: async (text, options, button) => { fs.appendFileSync(path.join(root, 'said.txt'), text + '\n'); return button; } },
+    ConfigurationTarget: { Global: 1 }, StatusBarAlignment: { Right: 2 }, commands: { registerCommand: () => ({ dispose() { } }) },
+    window: { state: { focused: false }, createStatusBarItem: () => ({ show() { }, dispose() { } }), showWarningMessage: async (text, options, button) => { fs.appendFileSync(path.join(root, 'said.txt'), text + '\n'); return button; } },
     workspace: {
       workspaceFolders: [{ uri: { fsPath: process.env.GATE_FOLDER } }],
       getConfiguration: () => ({ inspect: key => ({ globalValue: settings()[key] }), update: async (key, value) => fs.writeFileSync(file, JSON.stringify({ ...settings(), [key]: value })) }),
@@ -20,7 +20,7 @@ if (process.env.GATE_WINDOW) {  // one window: its settings are in a file that a
   for (const name of ['agent/gate', 'agent/ask', 'agent/temp', 'agent/data', 'agent/results', 'windows-temp', 'copilot/session-state', 'extension', 'Projects/one/.git', 'other']) fs.mkdirSync(at(name), { recursive: true });
   fs.copyFileSync(path.join(__dirname, '../gate/extension/main.js'), at('extension/main.js'));
   // PROJECTS is typed with other capitals than the folder has
-  fs.writeFileSync(at('extension/config.json'), JSON.stringify({ agent: at('agent'), projects: at('projects'), internet: 'on', sites: [], internetWithData: 'off', sitesWithData: [], programs: [], closeMinutes: 10, model: 'm' }));
+  fs.writeFileSync(at('extension/config.json'), JSON.stringify({ agent: at('agent'), projects: at('projects'), internet: 'on', sites: [], internetWithData: 'off', sitesWithData: [], programs: [], port: 9, closeMinutes: 10, model: 'm' }));
   fs.writeFileSync(at('settings.json'), '{}');
   for (const [name, text] of [['state', 'closed'], ['locked', ''], ['periods', '']]) fs.writeFileSync(at(`agent/gate/${name}.txt`), text);
   const running = new Set();
@@ -46,7 +46,8 @@ if (process.env.GATE_WINDOW) {  // one window: its settings are in a file that a
     for (const [id, project] of [['a', 'projects/one'], ['b', 'other']]) {
       fs.writeFileSync(at('agent/ask/unlock.json'), JSON.stringify({ id, project: at(project), name: '.vscode' }));
       await until(`answer ${id}`, () => read('agent/gate/unlock-answer.txt') === `${id} yes`);
-      assert.ok(!locked().includes(at(`${project}/.vscode`).toLowerCase()) && locked().includes(at(`${project}/.git`).toLowerCase()), `${project} is unlocked`);
+      await until(`${project} is unlocked`, () => !locked().includes(at(`${project}/.vscode`).toLowerCase()));
+      assert.ok(locked().includes(at(`${project}/.git`).toLowerCase()), `${project} is unlocked`);
     }
     assert.equal(read('said.txt').split('The agent asks').length - 1, 2, 'one window asks');
 

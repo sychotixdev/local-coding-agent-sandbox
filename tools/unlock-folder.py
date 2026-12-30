@@ -27,7 +27,7 @@ for _ in range(600):
     except OSError:
         continue
     if answer == [number, "yes"]:
-        print("Allowed. You can change it until you finish your answer.")
+        print("Allowed. Go on with your next command, which waits until the folder is unlocked. It is locked again after your answer.")
         sys.exit(0)
     if answer == [number, "no"]:
         sys.exit("Refused. Do not ask again. Tell the user what you wanted to change, and go on without it.")

@@ -70,7 +70,7 @@ git merge FETCH_HEAD
 ## Work on a project
 
 1. Clone it into your `PROJECTS` folder and open it in VS Code. **Open only projects in that folder:** the lock on Git and editor settings is only sure to work there.
-2. Type `start-llm` if the model is not running yet.
+2. If the status bar says **Model off**, click it and choose **Start the model**, or type `start-llm`.
 3. Open the chat and say what you want. The agent edits your files directly, and you see the changes in Source Control.
 4. Review, commit and push as usual.
 
@@ -95,7 +95,7 @@ The agent has no connection to Snowflake. You run the queries, and it works with
 
 **You do not open or close anything yourself:**
 
-1. When a task needs the data, the agent runs `open-data`. Its internet goes off, and then both folders open. This takes about 5 seconds, and counts for the agent in every VS Code window. Your own browser and terminal keep working normally.
+1. When a task needs the data, the agent runs `open-data`. Its internet goes off, and then both folders open. This takes about 10 seconds, and counts for the agent in every VS Code window. Your own browser and terminal keep working normally.
 2. When the agent has been idle for 15 minutes (`CLOSE_MINUTES` in `team.env`), the folders close, its temporary files are deleted, and its normal internet comes back. This waits until long commands are done, such as training a model, for up to 12 hours. It also happens when you start VS Code again, but not when you close one of several windows.
 3. The chats that were used meanwhile are locked, also those that did not read the data. You can go on in them: the agent then opens the data again, without its normal internet. For work that needs the internet, start a new chat. It cannot read the older ones.
 
@@ -108,7 +108,9 @@ The agent has no connection to Snowflake. You run the queries, and it works with
 
 **The agent can send customer data to every site in `ALLOWED_SITES_WITH_DATA`.** Only list sites where nobody outside your company can read what it sends. Run `setup.cmd` again after a change.
 
-To close the folders sooner, type `close-data` in a terminal. This stops commands of the agent that still run.
+The status bar at the bottom of VS Code shows what the agent can use now, such as **Data closed · Internet limited · Model on**. Click it to close the data folder or to start the model. When you go on in a locked chat, a message explains why it has no normal internet.
+
+To close the folders sooner, click the status bar or type `close-data` in a terminal. This stops commands of the agent that still run.
 
 - VS Code may say **Sandboxing requires local network access** while the data is open. Ignore it. If you click it, Data gate turns the setting back within seconds.
 - **Check of the files:** the agent first runs `data-check` on them. It finds double rows, days without rows, dates and names written in different ways, and joins that repeat rows. It cannot tell whether a number is right.
@@ -155,7 +157,8 @@ Run `tests/test.ps1` and `node --test tests/gate.test.js tests/windows.test.js`,
 
 - **No model in the chat:** click the name of the model, then **Add Models**, once. This is a [known problem](https://github.com/microsoft/vscode/issues/350324) when you are signed out.
 - **"400 Bad Request" for every question:** a [known problem](https://github.com/microsoft/vscode/issues/351405) when Windows uses a setup script for the company proxy. The setting `chat.agentHost.systemProxy.enabled` may help, but this was not tested. Otherwise wait for a fix, or ask IT.
-- **The model does not answer:** type `start-llm`, and look at the window that opens.
+- **The model does not answer:** look at the status bar. If it says **Model off**, type `start-llm`, and look at the window that opens.
+- **"Sandboxing requires local network access":** VS Code shows this while the data folder is open. Ignore it. If you click **Enable Local Network Access**, Data gate turns it off again.
 - **"The sandbox is off":** open the permissions menu below the chat and turn on **Sandbox**.
 - **The data folder does not open or close:** look in `gate\log.txt` in your `AGENT_DIR`. If Data gate is missing under Extensions, run `setup.cmd` again.
 - **A warning that temporary files could not be deleted:** close the program that uses them. Until then, the agent cannot use any tools.

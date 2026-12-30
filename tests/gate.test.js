@@ -7,17 +7,19 @@ for (const name of ['agent/gate', 'agent/ask', 'agent/temp', 'agent/data', 'agen
 process.env.COPILOT_HOME = at('copilot');
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = at('windows-temp');
 fs.copyFileSync(path.join(__dirname, '../gate/extension/main.js'), at('extension/main.js'));
-const configure = more => fs.writeFileSync(at('extension/config.json'), JSON.stringify({ agent: at('agent'), projects: at('projects'), internet: 'limited', sites: ['pypi.org'], closeMinutes: 0.05, model: 'm', programs: [at('python')], ...more }));
+const configure = more => fs.writeFileSync(at('extension/config.json'), JSON.stringify({ agent: at('agent'), projects: at('projects'), internet: 'limited', sites: ['pypi.org'], closeMinutes: 0.05, model: 'm', programs: [at('python')], port: 9, ...more }));
 configure({ internetWithData: 'off', sitesWithData: [] });
 
 const settings = { 'chat.agent.sandbox.fileSystem.userConfiguredPaths': { readonlyPaths: ['D:\\mine', 'C:\\old\\data'], readwritePaths: ['C:\\old\\results'] } };
 fs.mkdirSync(at('store')); fs.writeFileSync(at('store/paths.json'), JSON.stringify(['c:\\old\\data', 'c:\\old\\results']));  // written before AGENT_DIR changed
+const bar = { show() { }, dispose() { } }, told = [];
 const questions = []; let answer;  // what the user is asked, and clicks
 const history = [];  // every moment, with what the agent could do then
 const canRead = () => (settings['chat.agent.sandbox.fileSystem.userConfiguredPaths'].readonlyPaths || []).includes(at('agent/data'));
 const vscode = {
   ConfigurationTarget: { Global: 1 },
-  window: { showWarningMessage: async (text, options, button) => { if (!button) return void history.push({ warning: text }); questions.push(`${text} ${options.detail}`); return answer; } },
+  StatusBarAlignment: { Right: 2 }, commands: { registerCommand: () => ({ dispose() {} }), executeCommand: async () => { } },
+  window: { state: { focused: true }, createStatusBarItem: () => bar, showInformationMessage: async text => { told.push(text); }, showWarningMessage: async (text, options, button) => { if (!button) return void history.push({ warning: text }); questions.push(`${text} ${options.detail}`); return answer; } },
   workspace: { getConfiguration: () => ({ inspect: key => ({ globalValue: settings[key] }), update: async (key, value) => { if (key.startsWith('python.')) throw new Error('not a registered configuration'); settings[key] = value; history.push({ internet: settings['chat.agent.sandbox.network.allowNetwork'], data: canRead(), sites: settings['chat.agent.sandbox.network.allowedDomains'] }); } }) },
 };
 const load = Module._load;
@@ -65,7 +67,8 @@ test('the data folder and the internet are never open together', async () => {
   answer = 'Allow';
   chat('works', event('user.message'));
   assert.equal(await answered('d', at('projects/client/deep'), '.vscode'), 'd yes');
-  assert.ok(!locked() && paths().readonlyPaths.includes(at('projects/client/deep/.git')), 'only that folder is unlocked');
+  await until('unlocked', () => !locked());
+  assert.ok(paths().readonlyPaths.includes(at('projects/client/deep/.git')), 'only that folder is unlocked');
   chat('works', event('assistant.message'));
   await new Promise(done => setTimeout(done, 9000));
   assert.ok(!locked(), 'stays unlocked while the agent works');
@@ -74,6 +77,7 @@ test('the data folder and the internet are never open together', async () => {
 
   fs.writeFileSync(at('agent/ask/open'), 'open');
   await until('open', () => gate('state.txt') === 'open');
+  await until('the status bar says open', () => bar.text.includes('Data open · Internet off · Model off'));
   assert.equal(settings['chat.agent.sandbox.network.allowNetwork'], false);
   assert.ok(canRead() && paths().readwritePaths.includes(at('agent/results')) && !paths().deniedPaths.includes(at('agent/data')));
 
@@ -99,6 +103,9 @@ test('the data folder and the internet are never open together', async () => {
   assert.equal(settings['chat.agent.sandbox.network.allowNetwork'], true);
   assert.ok(!canRead());
   assert.ok(!history.some(moment => moment.internet && moment.data));
+
+  chat('data', event('user.message') + hook('agentStop', 'data'));
+  await until('a message about the locked chat', () => told.length === 1 && told[0].includes('has no internet here'));
 
   // A copy of the locked chat, under another name
   chat('copy', fs.readFileSync(at('copilot/session-state/data/events.jsonl'), 'utf8'));

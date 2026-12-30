@@ -202,12 +202,12 @@ Check 'PATH gets one entry and keeps the rest' ((Get-Item $envKey).GetValue('Pat
 $script:changes = 0; Set-Tools 6>$null
 Check 'the commands are set up once' ($changes -eq 0)
 [IO.File]::WriteAllText("$gate\state.txt", 'closed')
-Check 'open-data asks for the data' ((cmd /c "$agent\bin\open-data.cmd") -like '*Asked VS Code*' -and (Test-Path "$agent\ask\open"))
+Check 'open-data asks for the data' ((cmd /c "$agent\bin\open-data.cmd") -like '*opens now*' -and (Test-Path "$agent\ask\open"))
 Remove-Item "$agent\ask\open"; [IO.File]::WriteAllText("$gate\state.txt", 'opening')
 cmd /c "$agent\bin\open-data.cmd" | Out-Null
 Check 'open-data does not take opening for open' (Test-Path "$agent\ask\open")
 [IO.File]::WriteAllText("$gate\state.txt", 'open')
-Check 'open-data says when the data is open' ((cmd /c "$agent\bin\open-data.cmd") -like '*is open*')
+Check 'open-data says when the data is open' ((cmd /c "$agent\bin\open-data.cmd") -like '*The data folder is open.*')
 # A folder with an accent
 $first = $agent; $script:agent = "$tmp\Jos$([char]0xE9)"
 New-Item -ItemType Directory -Force "$agent\tools\venv\Scripts", "$agent\gate" | Out-Null
