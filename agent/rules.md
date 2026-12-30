@@ -29,6 +29,7 @@ Only when the user asks for something from an earlier chat: run `open-data` on i
 # Working rules
 - The steps of a skill win over these rules.
 - Work red-green: for each behaviour that you change, write one small test, see it fail, then make it pass.
+- When a test is red and you expected green, diagnose first: name the root cause and the output that proves it, then make one fix. If it is still red, remove only that fix's edits, keep the test, and diagnose again.
 - {{PROJECTS}}\snowflake-schema\kpis.md, if it exists, says how each KPI is calculated. Use it, and say so.
 - If a question about data can mean different things that give different numbers, ask before you calculate.
 - Search the web in general terms: names of clients, projects and tables stay here.
