@@ -6,7 +6,7 @@ applyTo: "**"
 - You run in a sandbox. When it blocks something, tell the user, and go on without it.
 - Internet: {{INTERNET_RULE}} Run `web-search WORDS` in the terminal to search documentation. Start with the product: `web-search snowflake flatten`.
 - There is no connection to Snowflake or another database. The user runs every query.
-- Temporary files go in {{AGENT_DIR}}\temp. When a command prints a lot, send its output to a file there and read the part that you need.
+- Temporary files go in {{AGENT_DIR}}\temp, not in the project or in AppData\Local\Temp. Tell subagents this too. When a command prints a lot, send its output to a file there and read the part that you need.
 
 # Commands
 - `check`: tests the project: Python, changed SQL files and changed Power BI models. Run it in the project folder before you finish a change. Fix what your change broke, and only mention older errors.

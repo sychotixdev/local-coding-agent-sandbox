@@ -191,6 +191,13 @@ foreach ($name in 'closing', 'deleting') {
 $answer = Ask-Check 'powershell' 'git status'
 Check 'a command gets the temporary folder of the agent' (!$answer.permissionDecision -and $answer.modifiedArgs.command -like "*'$agent\temp'*git status")
 Check 'another tool is allowed' (!(Ask-Check 'view' '').permissionDecision)
+function Ask-File($tool, $arguments) { @{ sessionId = 'new'; toolName = $tool; toolArgs = $arguments } | ConvertTo-Json -Compress -Depth 5 | powershell -NoProfile -ExecutionPolicy Bypass -File "$gate\check-tool.ps1" | ConvertFrom-Json }
+New-Item -ItemType Directory -Force "$agent\temp", "$tmp\elsewhere" | Out-Null; cmd /c mklink /j "$agent\temp\link" "$tmp\elsewhere" | Out-Null
+Check 'files in the temporary folder of the agent need no question' ((Ask-File 'create' @{ path = "$agent\temp\new\a.txt" }).permissionDecision -eq 'allow' -and (Ask-File 'grep' @{ paths = @("$agent\temp", "$agent\TEMP\a.txt") }).permissionDecision -eq 'allow')
+Check 'other files still do' (!(Ask-File 'view' @{ path = 'C:\other\a.txt' }).permissionDecision -and !(Ask-File 'view' @{ path = 'a.txt' }).permissionDecision -and !(Ask-File 'grep' @{ paths = @("$agent\temp", 'C:\other') }).permissionDecision)
+foreach ($path in "$agent\temp\..\data\a.csv", "$agent\temp\link\a.txt", "$agent\temp2\a.txt") { Check "no way around it: $($path.Substring($agent.Length))" ((Ask-File 'view' @{ path = $path }).permissionDecision -ne 'allow') }
+Check 'the temporary folder of Windows is refused' ((Ask-File 'create' @{ path = "$env:LOCALAPPDATA\Temp\a.txt" }).permissionDecisionReason -like "*$agent\temp*")
+cmd /c rmdir "$agent\temp\link"
 foreach ($tool in 'createAndRunTask', 'session_store_sql', 'get_session_context', 'Powershell', '') { Check "refused: $tool" ((Ask-Check $tool '').permissionDecision -eq 'deny') }
 [IO.File]::WriteAllText("$gate\locked.txt", "old`n")
 Check 'a chat that saw data is locked' ((Ask-Check 'view' '' 'old').permissionDecision -eq 'deny' -and (Ask-Check 'powershell' 'git status' 'old').permissionDecision -eq 'deny')

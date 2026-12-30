@@ -2,6 +2,7 @@
 # - every tool, when the sandbox is off
 # - tools that are not in tools.txt, because some work outside the sandbox or can read other chats
 # - every tool in a chat that has seen customer data, unless the data folder is open. Then INTERNET_WITH_DATA counts
+# - files in the temporary folder of Windows. The agent has its own, which it may use without a question
 # - every tool while the data folder closes, because temporary files can still have customer data
 $ErrorActionPreference = 'Stop'
 function Answer($answer) {
@@ -39,6 +40,23 @@ try {
   if ($state -ne 'open' -and !$asks -and [IO.File]::ReadAllLines("$gate\locked.txt") -contains $call.sessionId) {
     Refuse 'This chat has seen customer data, so it can only work while the data folder is open. Run open-data as a command on its own, and then go on. For work that needs the internet, ask the user to start a new chat.'
   }
+
+  # VS Code asks about every file outside the project. The agent's own folder for temporary files needs no question,
+  # and the one of Windows is closed for the agent, so tell it where to go instead of asking the user.
+  $own = Join-Path (Split-Path $gate) 'temp'
+  $windows = [IO.Path]::GetTempPath().TrimEnd('\'), "$env:LOCALAPPDATA\Temp"
+  function Test-Inside($item, $folder) { "$item\".StartsWith("$folder\", 'OrdinalIgnoreCase') }
+  function Test-Own($item) {
+    if (!(Test-Inside $item $own)) { return $false }
+    # Not through a link, because that can lead to another folder
+    for (; $item.Length -gt $own.Length; $item = Split-Path $item) { if ((Get-Item -LiteralPath $item -Force -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false } }
+    $true
+  }
+  $paths = @(@($arguments.path) + @($arguments.paths) | Where-Object { $_ } | ForEach-Object { try { if ([IO.Path]::IsPathRooted("$_")) { [IO.Path]::GetFullPath("$_") } else { '' } } catch { '' } })
+  if ($paths | Where-Object { $item = $_; !(Test-Inside $item $own) -and ($windows | Where-Object { Test-Inside $item $_ }) }) {
+    Refuse "You may not use the temporary folder of Windows. Put temporary files in $own. If a tool saved its long output here, run it again, send the output to a file in $own, and read the part that you need."
+  }
+  if ($paths -and $call.toolName -cin 'view', 'create', 'edit', 'grep' -and !($paths | Where-Object { !(Test-Own $_) })) { Answer @{ permissionDecision = 'allow' } }
 
   if ($call.toolName -eq 'powershell') {
     $arguments.command = $line + $command
