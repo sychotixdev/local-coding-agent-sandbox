@@ -21,7 +21,7 @@ This is the branch `vscode`. The branch `main` does the same with OpenCode in a 
 | [Matt Pocock's skills](https://github.com/mattpocock/skills) | Instructions for the agent, for example for finding bugs and reviewing code | GitHub |
 | Python tools, such as pandas and DuckDB | Work with data | PyPI |
 
-The agent itself is part of VS Code. Setup downloads the rest from their makers. Except for Data gate, none of them is in this repository, and each has its own license and terms. "The kit" in this text means the files in this repository.
+The agent itself is part of VS Code. Setup downloads the rest from their makers. Except for Data gate and one changed skill of Matt Pocock (`agent/skills/wayfinder`), none of them is in this repository, and each has its own license and terms. "The kit" in this text means the files in this repository.
 
 ## What you need
 
@@ -85,7 +85,7 @@ git merge FETCH_HEAD
 - **Web pages:** the agent opens pages of the sites in `ALLOWED_SITES` without asking. VS Code asks about other sites, but the sandbox blocks them even when you allow it. Add a site to `ALLOWED_SITES` instead. While the data folder is open, `INTERNET_WITH_DATA` counts.
 - **Temporary files:** the agent and its subagents have their own folder, `AGENT_DIR\temp`, which they use without asking. The temporary folder of Windows is refused, because other programs keep files there. VS Code asks about other files outside the project.
 - **Folders with settings:** `.git`, `.vscode`, `.idea`, `.husky`, `.githooks`, `.venv` and `venv`, and the folder in Git's `core.hooksPath`, can start programs outside the sandbox, so they are read-only for the agent. It can still use the packages in `.venv`. You can change them as usual. When a task needs a change there, a window asks you. If you allow it, only that folder is unlocked, until the agent is done. VS Code may then also ask about each file.
-- Skills start by themselves when they fit, or type `/` and the name, such as `/code-review`. Two of Matt Pocock's skills are left out (`SKIP_SKILLS` in `team.env`). Subagents work, but share one model, so they do not save time.
+- Skills start by themselves when they fit, or type `/` and the name, such as `/code-review`. Some of Matt Pocock's skills are left out (`SKIP_SKILLS` in `team.env`). Specs, tickets and maps that they write go in `.scratch` in the project. Subagents work, but share one model, so they do not save time.
 - To add your own skills and rules, see [Add skills, rules and Tabular Editor](#add-skills-rules-and-tabular-editor).
 
 ## Work with data
@@ -168,7 +168,7 @@ Run `tests/test.ps1` and `node --test tests/gate.test.js tests/windows.test.js`,
 
 - **New llama.cpp build:** change `LLAMA_BUILD` and the four `cuda` lines in `downloads.csv`. GitHub shows the size and SHA-256 of each file on the release page.
 - **New model:** change `MODEL` and the `model` lines in `downloads.csv`. Hugging Face shows the size and SHA-256 on each file's page.
-- **New skills version:** change `SKILLS_VERSION` and `SKILLS_COMMIT`.
+- **New skills version:** change `SKILLS_VERSION` and `SKILLS_COMMIT`. `agent/skills/wayfinder` is a copy of `v1.3.2` in which one chat can settle more than one ticket, so compare it with the new version.
 - **New Python tools:** change `TOOLS_DATE`.
 - **New VS Code:** run `limits` again, and use the data folder once with made-up data. Data gate depends on settings and files of VS Code that can change.
 
