@@ -21,7 +21,7 @@ This is the branch `vscode`. The branch `main` does the same with OpenCode in a 
 | [Matt Pocock's skills](https://github.com/mattpocock/skills) | Instructions for the agent, for example for finding bugs and reviewing code | GitHub |
 | Python tools, such as pandas and DuckDB | Work with data | PyPI |
 
-The agent itself is part of VS Code. Setup downloads the rest from their makers. Except for Data gate and one changed skill of Matt Pocock (`agent/skills/wayfinder`), none of them is in this repository, and each has its own license and terms. "The kit" in this text means the files in this repository.
+The agent itself is part of VS Code. Setup downloads the rest from their makers. Except for Data gate, none of them is in this repository, and each has its own license and terms. "The kit" in this text means the files in this repository.
 
 ## What you need
 
@@ -168,8 +168,7 @@ Run `tests/test.ps1` and `node --test tests/gate.test.js tests/windows.test.js`,
 
 - **New llama.cpp build:** change `LLAMA_BUILD` and the four `cuda` lines in `downloads.csv`. GitHub shows the size and SHA-256 of each file on the release page.
 - **New model:** change `MODEL` and the `model` lines in `downloads.csv`. Hugging Face shows the size and SHA-256 on each file's page.
-- **New skills version:** change `SKILLS_VERSION` and `SKILLS_COMMIT`. `agent/skills/wayfinder` is a copy of `v1.3.2` in which one chat can settle more than one ticket, so compare it with the new version.
-- **New Python tools:** change `TOOLS_DATE`.
+- **New skills version:** change `SKILLS_VERSION` and `SKILLS_COMMIT`.- **New Python tools:** change `TOOLS_DATE`.
 - **New VS Code:** run `limits` again, and use the data folder once with made-up data. Data gate depends on settings and files of VS Code that can change.
 
 ## If it does not work

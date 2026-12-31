@@ -119,7 +119,7 @@ New-Item -ItemType Directory -Force "$copilot\skills\grilling" | Out-Null
 [IO.File]::WriteAllText("$copilot\skills\grilling\SKILL.md", 'my own')
 Set-Agent 6>$null
 $have = (Get-ChildItem "$copilot\skills" -Directory).Name -join ' '
-Check "the right skills are there: $have" ($have -eq 'excel-formulas grilling kpi predictive-models sql-snowflake tdd wayfinder')
+Check "the right skills are there: $have" ($have -eq 'excel-formulas grilling kpi predictive-models sql-snowflake tdd')
 Check 'a skill of the user with the same name stays' ((Read-Text "$copilot\skills\grilling\SKILL.md") -eq 'my own' -and "$notes" -like '*grilling*')
 $hook = (Read-Text "$copilot\hooks\agent-kit.json" | ConvertFrom-Json).hooks.preToolUse
 Check 'VS Code runs the check before every tool' (@($hook).Count -eq 1 -and $hook[0].args[-1] -eq "$agent\gate\check-tool.ps1" -and !$hook[0].matcher)
