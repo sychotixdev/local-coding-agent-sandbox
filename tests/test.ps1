@@ -32,7 +32,7 @@ Read-Settings (Save 'a.env' "$([char]0xFEFF)# note`n`nA = ""C:\my folder""  # co
 Check 'quotes, spaces and notes are removed' ($c.A -eq 'C:\my folder' -and $c.B -eq 'x#y' -and $c.C2 -eq $accent)
 Fails 'an unknown setting stops' 'Unknown setting' { Read-Settings (Save 'b.env' 'CONTXT=1') -Known }
 Fails 'a line without = stops' 'not NAME=value' { Read-Settings (Save 'c.env' 'hello') }
-foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'), @('PROJECTS', 'https://x/etl'), @('CONTEXT', '128K'), @('OUTPUT', '999999'), @('SPEC_TYPE', 'mtp'), @('LLM_DIR', "C:\Jos$([char]0xE9)"), @('INTERNET', 'yes'), @('ALLOWED_SITES', 'https://pypi.org'), @('ALLOWED_SITES', ''), @('INTERNET_WITH_DATA', 'on'), @('INTERNET_WITH_DATA', 'limited'), @('ALLOWED_SITES_WITH_DATA', 'https://x.org'), @('CLOSE_MINUTES', 'x'), @('PYTHON_VERSION', '3'), @('LLM_PORT', 'x')) {
+foreach ($bad in @('AGENT_DIR', ''), @('AGENT_DIR', 'C:\'), @('LLM_DIR', 'llm'), @('PROJECTS', 'https://x/etl'), @('CONTEXT', '128K'), @('OUTPUT', '999999'), @('SPEC_TYPE', 'mtp'), @('VISION', 'on'), @('LLM_DIR', "C:\Jos$([char]0xE9)"), @('INTERNET', 'yes'), @('ALLOWED_SITES', 'https://pypi.org'), @('ALLOWED_SITES', ''), @('INTERNET_WITH_DATA', 'on'), @('INTERNET_WITH_DATA', 'limited'), @('ALLOWED_SITES_WITH_DATA', 'https://x.org'), @('CLOSE_MINUTES', 'x'), @('PYTHON_VERSION', '3'), @('LLM_PORT', 'x')) {
   New-Settings; $c[$bad[0]] = $bad[1]
   Fails "wrong $($bad[0]) stops" $bad[0] { Test-Settings }
 }
@@ -103,6 +103,15 @@ $both = Merge-Models '[{"name":"Mine","vendor":"x","models":[{"id":"a"}]},{"name
 $list = $both | ConvertFrom-Json | ForEach-Object { $_ }
 Check 'other models stay' (@($list).Count -eq 3 -and $list[0].name -eq 'Mine' -and $list[0].models[0].id -eq 'a' -and $list[1].vendor -eq 'ollama' -and ($list[2].models.id -join ' ') -eq 'qwen4 own')
 Check 'adding the model twice changes nothing' ((Merge-Models $both) -ceq $both)
+
+# ---- Images ----
+Check 'images are off by default' ($c.VISION -eq 'off' -and !$list[2].models[0].vision -and (Read-Template "$kit\llm\presets.ini") -notmatch 'mmproj')
+foreach ($where in 'gpu', 'cpu') {
+  Read-AllSettings (Save 'own.env' "LLM_DIR=$tmp\llm`nPROJECTS=$tmp\projects`nAGENT_DIR=$tmp\agent`nVISION=$where")
+  $text = Read-Template "$kit\llm\presets.ini"
+  Check "images can be on: $where" ((Merge-Models '' | ConvertFrom-Json | ForEach-Object { $_ }).models[0].vision -and $text -match '(?m)^mmproj = \S.*/models/qwen4/mmproj-F16\.gguf$' -and ($text -match 'no-mmproj-offload') -eq ($where -eq 'cpu'))
+}
+New-Settings
 
 # ---- Rules and skills, with a made-up download ----
 $realGit = $env:GIT_CONFIG_GLOBAL

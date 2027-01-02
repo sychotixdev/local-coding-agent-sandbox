@@ -149,6 +149,16 @@ To share `extras` with the team, commit it in your [internal version](#make-your
 
 **Read a skill or `AGENTS.md` from the internet before you use it.** It tells the agent what to do, and a skill can contain scripts. The limits of the sandbox still count.
 
+## Images
+
+The agent can make charts and simple prototypes with code, such as matplotlib, SVG or HTML. To let it also see images, such as a screenshot that you attach:
+
+1. Set `VISION=gpu` in `.env`. If the model server stops while it loads, use `VISION=cpu`, which is slower but needs no extra GPU memory.
+2. Run `setup.cmd`, which downloads 0.9 GB more. Restart the model and VS Code.
+3. Attach a PNG or JPEG in a new chat and ask what it shows.
+
+**This is off by default, because it was not tested on a laptop yet.** When it works there, set it in `team.env` for everyone. An image of customer data counts as customer data: see the [known limits](#known-limits).
+
 ## Change something for the team
 
 This is for your internal version.
@@ -156,6 +166,7 @@ This is for your internal version.
 | To change | Edit |
 | --- | --- |
 | Context size, versions, idle time, extra Python packages | `team.env`, or `.env` for one laptop |
+| Images in the chat | `VISION` in `team.env`, or `.env` for one laptop. See [Images](#images) |
 | Websites that the agent may use | `INTERNET` and `ALLOWED_SITES` in `team.env`. While the data folder is open: `INTERNET_WITH_DATA` and `ALLOWED_SITES_WITH_DATA` |
 | Other model settings | `llm/presets.ini` |
 | Which files are downloaded | `downloads.csv` |
@@ -167,7 +178,7 @@ This is for your internal version.
 Run `tests/test.ps1` and `node --test tests/gate.test.js tests/windows.test.js`, test the change on your own laptop, then push it. For Azure DevOps, `azure-pipelines.yml` runs both for every push once you create a pipeline for it.
 
 - **New llama.cpp build:** change `LLAMA_BUILD` and the four `cuda` lines in `downloads.csv`. GitHub shows the size and SHA-256 of each file on the release page.
-- **New model:** change `MODEL` and the `model` lines in `downloads.csv`. Hugging Face shows the size and SHA-256 on each file's page.
+- **New model:** change `MODEL`, and the `model` lines and the `vision` line in `downloads.csv`. Hugging Face shows the size and SHA-256 on each file's page.
 - **New skills version:** change `SKILLS_VERSION` and `SKILLS_COMMIT`.- **New Python tools:** change `TOOLS_DATE`.
 - **New VS Code:** run `limits` again, and use the data folder once with made-up data. Data gate depends on settings and files of VS Code that can change.
 
@@ -214,4 +225,4 @@ Run `tests/test.ps1` and `node --test tests/gate.test.js tests/windows.test.js`,
 - The limits count only for the agent of VS Code. Other AI tools and extensions, such as Cline or Claude Code, can read your data and results folders and have internet. Do not use one there.
 - VS Code keeps chats, also those with data, on your laptop until you delete them in the list of chats. VS Code itself still connects to Microsoft, also with telemetry off. What it sends was not checked.
 - The agent can only start programs in the folders of Windows, Program Files, Python, Git and Node.js. Setup looks for the last three, so run it again after you install another Python. Other developer tools may not work, also because their caches are closed. If the agent needs one, add its folder to `readonlyPaths` in the VS Code setting `chat.agent.sandbox.fileSystem.userConfiguredPaths`. Data gate keeps what you add.
-- The model server has no password. Other programs on the same laptop can use it.
+- The model server has no password. Other programs on the same laptop can use it. With `VISION` on, it also downloads an image when such a program sends it a web address. The agent's commands cannot reach the server.
